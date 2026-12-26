@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,7 +79,13 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             TemaPalta {
-                App()
+                Box {
+                    App()
+                    // franja fija para que siempre se lea la hora del celular
+                    Box(
+                        Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Bosque)
+                    )
+                }
             }
         }
     }

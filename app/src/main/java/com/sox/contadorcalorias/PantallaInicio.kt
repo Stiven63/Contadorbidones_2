@@ -57,7 +57,7 @@ fun PantallaInicio(
     val quemadas = ejercicios.sumOf { it.calorias }.roundToInt()
     val puedeAvanzar = !cargando && fecha.isBefore(LocalDate.now())
 
-    Cabecera("Contador", if (objetivo.isEmpty()) "" else "Objetivo: ${objetivo.lowercase()}") {
+    Cabecera("Calorías", if (objetivo.isEmpty()) "" else "Objetivo: ${objetivo.lowercase()}") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
