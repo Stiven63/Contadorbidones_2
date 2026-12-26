@@ -1,16 +1,18 @@
 package com.sox.contadorcalorias
 
 import android.content.SharedPreferences
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -23,11 +25,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+// null si todavia no llena el perfil
+fun leerPerfil(ajustes: SharedPreferences): Perfil? {
+    fun texto(campo: String) = ajustes.getString(campo, "") ?: ""
+    return Perfil(
+        sexo = texto("sexo").ifEmpty { return null },
+        edad = texto("edad").toIntOrNull() ?: return null,
+        estatura = aNumero(texto("estatura")) ?: return null,
+        peso = aNumero(texto("peso")) ?: return null,
+        entreno = texto("entreno"),
+        objetivo = texto("objetivo"),
+        cintura = aNumero(texto("cintura")),
+        cuello = aNumero(texto("cuello")),
+        cadera = aNumero(texto("cadera"))
+    )
+}
 
 fun guardarPerfil(ajustes: SharedPreferences, p: Perfil, plan: Plan) {
     ajustes.edit()
@@ -93,9 +112,6 @@ fun PantallaPerfil(
         if (error.isEmpty() && p != null) alCalcular(p)
     }
 
-    Text("Cuéntame de ti", style = MaterialTheme.typography.headlineSmall)
-    Text("Con esto calculo tus calorías, tus macros y tu peso recomendado. Queda guardado solo en tu celular.")
-
     Opciones("Sexo", listOf("Hombre", "Mujer"), sexo) { sexo = it }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CampoDato("Edad", edad, Modifier.weight(1f)) { edad = it }
@@ -126,7 +142,7 @@ fun PantallaPerfil(
     if (error.isNotEmpty()) {
         Text(error, color = MaterialTheme.colorScheme.error)
     }
-    Button(onClick = { calcular() }, modifier = Modifier.fillMaxWidth()) { Text("Calcular mi plan") }
+    Button(onClick = { calcular() }, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("Calcular mi plan") }
     TextButton(onClick = alVolver) { Text("Ahora no") }
 }
 
@@ -140,7 +156,8 @@ fun Opciones(titulo: String, lista: List<String>, elegido: String, alElegir: (St
                 FilterChip(
                     selected = opcion == elegido,
                     onClick = { alElegir(opcion) },
-                    label = { Text(opcion) }
+                    label = { Text(opcion) },
+                    shape = CircleShape
                 )
             }
         }
@@ -160,27 +177,18 @@ fun CampoDato(titulo: String, valor: String, modifier: Modifier, alCambiar: (Str
 }
 
 @Composable
-fun PantallaPlan(perfil: Perfil, alUsar: (Plan) -> Unit, alVolver: () -> Unit) {
+fun PantallaPlan(perfil: Perfil, guardado: Boolean, alUsar: (Plan) -> Unit, alCambiar: () -> Unit) {
     val plan = calcularPlan(perfil)
 
-    Text("Tu plan", style = MaterialTheme.typography.headlineSmall)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = Color.White
-        )
-    ) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("${perfil.objetivo}  ·  ${perfil.entreno}")
-            Text("${plan.calorias} kcal", style = MaterialTheme.typography.displayMedium)
-            Text("al día. Para mantener tu peso serían unas ${plan.mantencion} kcal.")
-            Row {
-                Macro("Proteínas", plan.proteinas.toDouble(), 0, Modifier.weight(1f))
-                Macro("Carbos", plan.carbos.toDouble(), 0, Modifier.weight(1f))
-                Macro("Grasas", plan.grasas.toDouble(), 0, Modifier.weight(1f))
-            }
-        }
+    Tarjeta(fondo = Pulpa) {
+        Text("${plan.calorias} kcal", style = MaterialTheme.typography.displayMedium, color = Bosque)
+        Text("al día. Para mantener tu peso serían unas ${plan.mantencion} kcal.")
+    }
+    Tarjeta {
+        Text("Tus macros", style = MaterialTheme.typography.titleLarge)
+        DatoIcono(R.drawable.ic_proteina, Fuego, "Proteínas", "${plan.proteinas} g")
+        DatoIcono(R.drawable.ic_carbo, Sol, "Carbos", "${plan.carbos} g")
+        DatoIcono(R.drawable.ic_grasa, Cascara, "Grasas", "${plan.grasas} g")
     }
 
     if (plan.aviso.isNotEmpty()) {
@@ -189,7 +197,7 @@ fun PantallaPlan(perfil: Perfil, alUsar: (Plan) -> Unit, alVolver: () -> Unit) {
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Tu peso", style = MaterialTheme.typography.titleMedium)
+            Text("Tu peso", style = MaterialTheme.typography.titleLarge)
             Dato("Ahora", "${aTexto(perfil.peso)} kg")
             Dato("Saludable para tu estatura", "${plan.pesoMin.roundToInt()} a ${plan.pesoMax.roundToInt()} kg")
             if (plan.grasaCorporal != null && plan.pesoDefinicion != null) {
@@ -209,8 +217,23 @@ fun PantallaPlan(perfil: Perfil, alUsar: (Plan) -> Unit, alVolver: () -> Unit) {
             "Si estás embarazada o tienes alguna enfermedad, míralo con un nutricionista.",
         style = MaterialTheme.typography.bodySmall
     )
-    Button(onClick = { alUsar(plan) }, modifier = Modifier.fillMaxWidth()) { Text("Usar este plan") }
-    OutlinedButton(onClick = alVolver, modifier = Modifier.fillMaxWidth()) { Text("Cambiar mis datos") }
+    if (!guardado) {
+        Button(onClick = { alUsar(plan) }, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Text("Usar este plan")
+        }
+    }
+    OutlinedButton(onClick = alCambiar, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+        Text("Cambiar mis datos")
+    }
+}
+
+@Composable
+fun DatoIcono(@DrawableRes icono: Int, color: Color, titulo: String, valor: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Redondo(icono, color.copy(alpha = 0.22f), Tinta)
+        Text(titulo, modifier = Modifier.weight(1f))
+        Text(valor, style = MaterialTheme.typography.titleLarge)
+    }
 }
 
 @Composable

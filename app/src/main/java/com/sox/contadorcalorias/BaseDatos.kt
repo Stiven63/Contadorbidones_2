@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", null, 1) {
+class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -20,10 +20,24 @@ class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", nul
                 grasas100 REAL NOT NULL
             )"""
         )
+        crearEjercicio(db)
     }
 
+    private fun crearEjercicio(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE ejercicio (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fecha TEXT NOT NULL,
+                nombre TEXT NOT NULL,
+                minutos INTEGER NOT NULL,
+                calorias REAL NOT NULL
+            )"""
+        )
+    }
+
+    // la version 1 no tenia ejercicios, las comidas quedan igual
     override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {
-        // por ahora hay una sola version
+        if (anterior < 2) crearEjercicio(db)
     }
 
     fun guardar(comida: Comida) {
@@ -65,5 +79,50 @@ class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", nul
 
     fun eliminar(id: Long) {
         writableDatabase.delete("comida", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun guardarEjercicio(e: Ejercicio) {
+        val datos = ContentValues()
+        datos.put("fecha", e.fecha)
+        datos.put("nombre", e.nombre)
+        datos.put("minutos", e.minutos)
+        datos.put("calorias", e.calorias)
+        writableDatabase.insertOrThrow("ejercicio", null, datos)
+    }
+
+    fun listarEjercicios(desde: String, hasta: String): List<Ejercicio> {
+        val lista = mutableListOf<Ejercicio>()
+        val cursor = readableDatabase.rawQuery(
+            "SELECT id, fecha, nombre, minutos, calorias FROM ejercicio WHERE fecha BETWEEN ? AND ? ORDER BY id",
+            arrayOf(desde, hasta)
+        )
+        while (cursor.moveToNext()) {
+            lista.add(
+                Ejercicio(
+                    cursor.getLong(0), cursor.getString(1), cursor.getString(2),
+                    cursor.getInt(3), cursor.getDouble(4)
+                )
+            )
+        }
+        cursor.close()
+        return lista
+    }
+
+    fun eliminarEjercicio(id: Long) {
+        writableDatabase.delete("ejercicio", "id = ?", arrayOf(id.toString()))
+    }
+
+    // cuanto comio cada dia
+    fun caloriasPorDia(desde: String, hasta: String): Map<String, Double> {
+        val dias = mutableMapOf<String, Double>()
+        val cursor = readableDatabase.rawQuery(
+            "SELECT fecha, SUM(calorias100 * gramos / 100) FROM comida WHERE fecha BETWEEN ? AND ? GROUP BY fecha",
+            arrayOf(desde, hasta)
+        )
+        while (cursor.moveToNext()) {
+            dias[cursor.getString(0)] = cursor.getDouble(1)
+        }
+        cursor.close()
+        return dias
     }
 }
