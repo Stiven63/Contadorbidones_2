@@ -50,7 +50,7 @@ adb("shell", "am", "force-stop", PK); adb("shell", "am", "start", "-W", "-n", PK
 assert buscar("Arroz"), "se borro al cerrar"
 print("OK a mano, guardar y reabrir")
 tocar("Sacar foto"); assert buscar("API key"), "no pidio la key"
-campo(0, "clavefalsa"); adb("shell", "input", "keyevent", "KEYCODE_ESCAPE"); foto("4_ajustes"); tocar("Guardar")
+campo(0, "clavefalsa"); campo(2, "2000"); adb("shell", "input", "keyevent", "KEYCODE_ESCAPE"); foto("4_ajustes"); tocar("Guardar"); assert buscar("Meta del"), "no guardo la meta"; foto("4b_meta")
 tocar("Sacar foto"); time.sleep(6)
 for _ in range(6):
     if not any(tocar(t, obligatorio=False) for t in ("While using the app", "ALLOW", "Allow", "NEXT", "Next", "OK")): break

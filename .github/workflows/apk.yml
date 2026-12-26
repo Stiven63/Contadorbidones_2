@@ -1,7 +1,10 @@
 name: APK Contador de Calorias
 on:
   push:
+    branches: [contador-calorias]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -34,3 +37,11 @@ jobs:
         with:
           name: capturas
           path: capturas
+      - name: Dejar el APK y las capturas en la rama contador-calorias-apk
+        if: always()
+        run: |
+          mkdir salida && cp -r capturas salida/ || true
+          cp app/build/outputs/apk/debug/app-debug.apk salida/ || true
+          cd salida && git init -q -b contador-calorias-apk && git add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "APK compilado"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" contador-calorias-apk

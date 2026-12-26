@@ -24,7 +24,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,12 +59,23 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+val colores = lightColorScheme(
+    primary = Color(0xFF2E7D32),
+    onPrimary = Color.White,
+    background = Color(0xFFF6F8F4),
+    surface = Color(0xFFF6F8F4),
+    surfaceContainerHighest = Color.White, // fondo de las tarjetas
+    onSurface = Color(0xFF1B1F1B),
+    onSurfaceVariant = Color(0xFF4A524A),
+    outline = Color(0xFF7A857A)
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2E7D32))) {
+            MaterialTheme(colorScheme = colores) {
                 App()
             }
         }
@@ -213,10 +226,12 @@ fun App() {
                 "ajustes" -> PantallaAjustes(
                     keyActual = ajustes.getString("apiKey", "") ?: "",
                     modeloActual = ajustes.getString("modelo", MODELO_INICIAL) ?: MODELO_INICIAL,
-                    alGuardar = { key, modelo ->
+                    metaActual = ajustes.getString("meta", "") ?: "",
+                    alGuardar = { key, modelo, meta ->
                         ajustes.edit()
                             .putString("apiKey", key.trim())
                             .putString("modelo", modelo.trim().ifEmpty { MODELO_INICIAL })
+                            .putString("meta", meta.trim())
                             .apply()
                         pantalla = "inicio"
                     },
@@ -237,6 +252,7 @@ fun App() {
                 else -> PantallaInicio(
                     fecha = fecha,
                     comidas = comidas,
+                    meta = aNumero(ajustes.getString("meta", "") ?: "") ?: 0.0,
                     cargando = cargando,
                     error = error,
                     alCambiarFecha = { cambiarFecha(it) },
@@ -262,6 +278,7 @@ fun App() {
 fun PantallaInicio(
     fecha: LocalDate,
     comidas: List<Comida>,
+    meta: Double,
     cargando: Boolean,
     error: String,
     alCambiarFecha: (LocalDate) -> Unit,
@@ -287,17 +304,33 @@ fun PantallaInicio(
         ) { Text("Siguiente") }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                "${comidas.sumOf { it.calorias() }.roundToInt()} kcal",
-                style = MaterialTheme.typography.displaySmall
-            )
-            Text(
-                "Proteínas ${comidas.sumOf { it.proteinas() }.roundToInt()} g  ·  " +
-                    "Carbos ${comidas.sumOf { it.carbos() }.roundToInt()} g  ·  " +
-                    "Grasas ${comidas.sumOf { it.grasas() }.roundToInt()} g"
-            )
+    val total = comidas.sumOf { it.calorias() }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = Color.White
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("${total.roundToInt()} kcal", style = MaterialTheme.typography.displayMedium)
+            if (meta > 0) {
+                LinearProgressIndicator(
+                    progress = { (total / meta).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.White,
+                    trackColor = Color(0x55FFFFFF)
+                )
+                Text("Meta del día: ${aTexto(meta)} kcal")
+            }
+            Row {
+                Macro("Proteínas", comidas.sumOf { it.proteinas() }, Modifier.weight(1f))
+                Macro("Carbos", comidas.sumOf { it.carbos() }, Modifier.weight(1f))
+                Macro("Grasas", comidas.sumOf { it.grasas() }, Modifier.weight(1f))
+            }
         }
     }
 
@@ -340,6 +373,14 @@ fun PantallaInicio(
     }
 
     TextButton(onClick = alAjustes, enabled = !cargando) { Text("Ajustes") }
+}
+
+@Composable
+fun Macro(titulo: String, gramos: Double, modifier: Modifier) {
+    Column(modifier = modifier) {
+        Text("${gramos.roundToInt()} g", style = MaterialTheme.typography.titleLarge)
+        Text(titulo, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable
@@ -431,11 +472,13 @@ fun CampoNumero(titulo: String, valor: String, modifier: Modifier, alCambiar: (S
 fun PantallaAjustes(
     keyActual: String,
     modeloActual: String,
-    alGuardar: (String, String) -> Unit,
+    metaActual: String,
+    alGuardar: (String, String, String) -> Unit,
     alVolver: () -> Unit
 ) {
     var key by remember { mutableStateOf(keyActual) }
     var modelo by remember { mutableStateOf(modeloActual) }
+    var meta by remember { mutableStateOf(metaActual) }
 
     Text("Ajustes", style = MaterialTheme.typography.titleLarge)
     Text("Crea tu API key gratis en aistudio.google.com y pégala aquí. Queda guardada solo en este celular.")
@@ -454,6 +497,14 @@ fun PantallaAjustes(
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
-    Button(onClick = { alGuardar(key, modelo) }, modifier = Modifier.fillMaxWidth()) { Text("Guardar") }
+    OutlinedTextField(
+        value = meta,
+        onValueChange = { meta = it },
+        label = { Text("Meta diaria en kcal (opcional)") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth()
+    )
+    Button(onClick = { alGuardar(key, modelo, meta) }, modifier = Modifier.fillMaxWidth()) { Text("Guardar") }
     TextButton(onClick = alVolver) { Text("Volver") }
 }
