@@ -81,7 +81,7 @@ arriba(); tocar("Almuerzo")
 campo(0, "Arroz"); campo(1, "200"); campo(2, "130"); foto("07_revisar")
 ver("Guardar"); r = [n for n in nodos() if n.get("text") == "Guardar"]; adb("shell", "input", "tap", *centro(r[0])); time.sleep(3)
 assert buscar("2080"), "no resto las calorias"
-ver("Repetir"); r = [n for n in nodos() if (n.get("text") or "").startswith("Arroz, ")]; adb("shell", "input", "tap", *centro(r[0])); time.sleep(2)
+ver("Arroz, 260"); r = [n for n in nodos() if (n.get("text") or "").startswith("Arroz, ")]; adb("shell", "input", "tap", *centro(r[0])); time.sleep(2)
 foto("08_comidas"); arriba(); assert buscar("1820"), "no repitio la comida"
 ver("250 ml"); bajar(); tocar("250 ml"); tocar("500 ml"); assert buscar("0,75 L de 2,5 L"), "no sumo agua"
 ver("Anotar 9 h"); tocar("Anotar 9 h"); assert buscar("Buen descanso"), "no anoto el sueño"; foto("09_agua_sueno")
