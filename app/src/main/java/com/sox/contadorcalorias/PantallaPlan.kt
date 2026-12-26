@@ -85,7 +85,7 @@ fun PantallaPlan(perfil: Perfil, guardado: Boolean, alMover: (Double) -> Unit, a
         FilaTabla("A la semana", miles(plan.calorias * 7), miles(plan.quemarSemana), MaterialTheme.typography.titleMedium)
         FilaTabla("Al mes", miles(plan.calorias * 30), miles(redondear10(plan.quemarSemana * 30 / 7.0)), MaterialTheme.typography.titleMedium)
         Text(
-            "En kcal. Un día perfecto es estar entre ${miles(redondear10(plan.calorias * 0.95))} y ${miles(redondear10(plan.calorias * 1.05))}. " +
+            "En kcal. Un buen día es estar entre ${miles(redondear10(plan.calorias * 0.95))} y ${miles(redondear10(plan.calorias * 1.05))}. " +
                 "Quemar es con ejercicio, en promedio: ${textoMinutos(plan.minutosSemana)} a la semana repartidos como quieras.",
             color = TintaSuave
         )

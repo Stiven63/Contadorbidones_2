@@ -94,7 +94,7 @@ escribir(0, "trote 25 minutos"); assert buscar("250 kcal"), "no entendio el trot
 tocar("Agregar"); assert buscar("874 kcal"), "no sumo solo"; foto("11_quemado")
 ver("Rutinas guiadas"); bajar(); foto("12_lista"); ver("Futbolito 7x7"); tocar("Futbolito 7x7"); tocar("2 h"); foto("13_ejercicio"); assert buscar("1120 kcal")
 adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
-ver("Cuerpo completo"); tocar("Cuerpo completo"); tocar("1"); foto("14_rutina"); assert buscar("Descansa"), "no conto el descanso"
+ver("Cuerpo completo"); tocar("Cuerpo completo"); r = [n for n in nodos() if n.get("text") == "1"]; adb("shell", "input", "tap", *centro(r[0])); time.sleep(1); foto("14_rutina"); assert buscar("Descansa"), "no conto el descanso"
 ver("Terminar y guardar"); tocar("Terminar y guardar"); print("OK ejercicio escrito, lista y rutina")
 
 ir("Progreso"); foto("15_progreso"); ver("Anotar mi peso"); tocar("Anotar mi peso"); campo(0, "79"); foto("16_pesarse"); tocar("Guardar y ajustar")

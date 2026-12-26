@@ -92,6 +92,7 @@ fun PantallaRutina(rutina: Rutina, peso: Double, alTerminar: (Ejercicio) -> Unit
     // cuantas series lleva de cada ejercicio
     var hechas by remember { mutableStateOf(List(rutina.pasos.size) { 0 }) }
     var descanso by remember { mutableStateOf(0) }
+    var ultimo by remember { mutableStateOf(0) } // el ejercicio que esta haciendo
     val inicio = remember { System.currentTimeMillis() }
     val totalSeries = rutina.pasos.sumOf { it.series }
 
@@ -134,6 +135,7 @@ fun PantallaRutina(rutina: Rutina, peso: Double, alTerminar: (Ejercicio) -> Unit
                                 // tocar la ultima hecha la desmarca
                                 val nuevo = if (serie == hechas[i]) serie - 1 else serie
                                 if (nuevo > hechas[i]) descanso = rutina.descanso
+                                ultimo = i
                                 hechas = hechas.mapIndexed { j, h -> if (j == i) nuevo else h }
                             },
                         contentAlignment = Alignment.Center
@@ -141,6 +143,9 @@ fun PantallaRutina(rutina: Rutina, peso: Double, alTerminar: (Ejercicio) -> Unit
                         Text("$serie", style = MaterialTheme.typography.titleMedium)
                     }
                 }
+            }
+            if (descanso > 0 && ultimo == i) {
+                Text("Descansa $descanso s", style = MaterialTheme.typography.titleLarge, color = FuegoOscuro)
             }
         }
     }
