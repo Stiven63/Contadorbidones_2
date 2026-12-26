@@ -1,5 +1,6 @@
 package com.sox.contadorcalorias
 
+import android.content.SharedPreferences
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -15,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,7 +51,11 @@ fun PantallaInicio(
     fecha: LocalDate,
     comidas: List<Comida>,
     ejercicios: List<Ejercicio>,
+    ajustes: SharedPreferences,
     vasos: Int,
+    metaAgua: Int,
+    sueno: Int?,
+    quemadasSemana: Int,
     recientes: List<Comida>,
     perfil: Perfil?,
     racha: Int,
@@ -63,6 +67,7 @@ fun PantallaInicio(
     alIdeas: () -> Unit,
     alRepetir: (Comida) -> Unit,
     alVasos: (Int) -> Unit,
+    alSueno: (Int?) -> Unit,
     alEliminar: (Comida) -> Unit,
     alPerfil: () -> Unit
 ) {
@@ -140,6 +145,8 @@ fun PantallaInicio(
             }
         }
 
+        if (plan != null) TarjetaMetas(plan, total, vasos, metaAgua, quemadasSemana, sueno)
+
         Tarjeta {
             Text("Lo que comiste", style = MaterialTheme.typography.titleLarge)
             if (comidas.isEmpty()) {
@@ -206,26 +213,8 @@ fun PantallaInicio(
             }
         }
 
-        val metaVasos = vasosMeta(perfil?.sexo ?: "Hombre")
-        Tarjeta(fondo = Celeste) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Agua", style = MaterialTheme.typography.titleLarge)
-                    Text("$vasos de $metaVasos vasos")
-                }
-                FilledIconButton(onClick = { alVasos(vasos - 1) }, enabled = vasos > 0) {
-                    Icono(R.drawable.ic_menos, Color.White, texto = "Quitar vaso")
-                }
-                FilledIconButton(onClick = { alVasos(vasos + 1) }, enabled = vasos < 20) {
-                    Icono(R.drawable.ic_mas, Color.White, texto = "Agregar vaso")
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (i in 1..metaVasos) {
-                    Icono(R.drawable.ic_vaso, if (i <= vasos) Color(0xFF1F6F93) else Color(0xFFA9CBD8), Modifier.weight(1f))
-                }
-            }
-        }
+        TarjetaAgua(vasos, metaAgua, alVasos)
+        TarjetaSueno(ajustes, sueno, alSueno)
         if (racha >= 2) {
             Text("Llevas $racha días seguidos anotando.", style = MaterialTheme.typography.titleMedium)
         }

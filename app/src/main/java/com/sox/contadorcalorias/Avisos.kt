@@ -22,11 +22,14 @@ class Aviso(val clave: String, val titulo: String, val detalle: String, val hora
 val AVISOS = listOf(
     Aviso("Desayuno", "Desayuno", "Para anotar lo primero del día", 9, 0, R.drawable.ic_comida),
     Aviso("Almuerzo", "Almuerzo", "Te dice cuánto te queda", 13, 30, R.drawable.ic_comida),
-    Aviso("agua", "Agua", "Solo si te faltan vasos", 16, 0, R.drawable.ic_vaso),
+    Aviso("agua", "Agua en la tarde", "Solo si te falta", 16, 0, R.drawable.ic_vaso),
     Aviso("mover", "Moverse", "Solo si no has anotado ejercicio", 18, 0, R.drawable.ic_fuego),
     Aviso("Once", "Once o cena", "Con lo que te queda del día", 20, 0, R.drawable.ic_comida),
     Aviso("resumen", "Resumen del día", "Lo que comiste y lo que gastaste", 22, 0, R.drawable.ic_actividad),
-    Aviso("peso", "Pesarse", "Los lunes en la mañana", 8, 0, R.drawable.ic_balanza)
+    Aviso("peso", "Pesarse", "Los lunes en la mañana", 8, 15, R.drawable.ic_balanza),
+    Aviso("dormir", "Dormir", "Para ir cerrando el día", 23, 0, R.drawable.ic_luna),
+    Aviso("despertar", "Despertar", "Buenos días y tus metas de hoy", 8, 0, R.drawable.ic_sol),
+    Aviso("agua2", "Agua en la mañana", "Solo si vas atrasado", 11, 30, R.drawable.ic_vaso)
 )
 
 const val CANAL = "recordatorios"
@@ -83,16 +86,23 @@ fun textoAviso(clave: String, base: BaseDatos, ajustes: SharedPreferences): Pair
     return when (clave) {
         "Desayuno" ->
             if (comidas.any { it.momento == clave }) null
-            else "Buenos días" to "Tu plan de hoy: ${plan.calorias} kcal y ${plan.proteinas} g de proteína. ¿Qué desayunaste?"
+            else "¿Qué desayunaste?" to "Anótalo y parte sumando. Hoy te tocan ${plan.proteinas} g de proteína."
         "Almuerzo" ->
             if (comidas.any { it.momento == clave }) null else "Hora de almorzar" to "$quedanTexto Sácale una foto al plato."
         "Once" ->
             if (comidas.any { it.momento == "Once" || it.momento == "Cena" }) null
             else "¿Once o cena?" to if (quedan > 0) "$quedanTexto Si no sabes qué comer, pídeme ideas." else quedanTexto
-        "agua" -> {
-            val faltan = vasosMeta(perfil.sexo) - base.vasos(hoy)
-            if (faltan <= 0) null else "Un vasito de agua" to "Te faltan $faltan vasos para hoy."
+        "agua", "agua2" -> {
+            val meta = metaVasos(ajustes)
+            val llevas = base.vasos(hoy)
+            // en la mañana basta con llevar un cuarto de la meta
+            val listo = if (clave == "agua2") llevas * 4 >= meta else llevas >= meta
+            if (listo) null else "Un vasito de agua" to "Llevas ${textoLitros(llevas)} de ${textoLitros(meta)}."
         }
+        "dormir" -> "A dormir" to
+            "Si te acuestas ahora, a las ${textoHora(horaAviso(ajustes, avisoDe("despertar")))} despiertas descansado. Deja el celular lejos."
+        "despertar" -> "Buenos días" to
+            "Hoy: ${plan.calorias} kcal y ${textoLitros(metaVasos(ajustes))} de agua. Parte con un vaso y anota cómo dormiste."
         "mover" ->
             if (ejercicios.isNotEmpty()) null
             else "¿Te moviste hoy?" to "Anótalo como te salga: \"troté 25 minutos\". Si toca descanso, también cuenta."

@@ -178,5 +178,3 @@ fun gastoDelDia(plan: Plan, peso: Double, ejercicios: List<Ejercicio>): Int {
     val extra = ejercicios.sumOf { max(0.0, it.calorias - peso * it.minutos / 60) }
     return plan.gastoBase + extra.roundToInt()
 }
-
-fun vasosMeta(sexo: String) = if (sexo == "Mujer") 6 else 8

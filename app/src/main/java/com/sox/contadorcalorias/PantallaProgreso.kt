@@ -53,11 +53,12 @@ fun calcularRacha(dias: Set<String>, hoy: LocalDate): Int {
 class Logro(val nombre: String, val detalle: String, val icono: Int, val avance: Int, val meta: Int)
 
 // los logros premian anotar, moverse y cuidarse, nunca comer poco
-fun calcularLogros(base: BaseDatos, perfil: Perfil?, racha: Int): List<Logro> {
+fun calcularLogros(base: BaseDatos, metaAgua: Int, racha: Int): List<Logro> {
     val dias = base.diasAnotados().size
     val ejercicios = base.listarEjercicios("2000-01-01", "2999-12-31")
     val mejorSemana = minutosActivos(ejercicios.filter { it.fecha > LocalDate.now().minusDays(7).toString() })
     val pesos = base.listarPesos().size
+    val noches = base.sueno("2000-01-01", "2999-12-31").values.count { it >= 7 * 60 }
     return listOf(
         Logro("Primer paso", "Anota tu primer día", R.drawable.ic_lapiz, dias, 1),
         Logro("En racha", "7 días seguidos anotando", R.drawable.ic_fuego, racha, 7),
@@ -65,22 +66,25 @@ fun calcularLogros(base: BaseDatos, perfil: Perfil?, racha: Int): List<Logro> {
         Logro("Primer sudor", "Anota un ejercicio", R.drawable.ic_correr, ejercicios.size, 1),
         Logro("Máquina", "20 ejercicios", R.drawable.ic_pesas, ejercicios.size, 20),
         Logro("Semana OMS", "$MINUTOS_SEMANA minutos activos en 7 días", R.drawable.ic_corazon, mejorSemana, MINUTOS_SEMANA),
-        Logro("Bien regado", "Completa tus vasos de agua", R.drawable.ic_vaso, base.mejorDiaAgua(), vasosMeta(perfil?.sexo ?: "Hombre")),
+        Logro("Bien regado", "Completa tu meta de agua", R.drawable.ic_vaso, base.mejorDiaAgua(), metaAgua),
+        Logro("Buen dormir", "7 noches de 7 horas o más", R.drawable.ic_luna, noches, 7),
+        Logro("Mil minutos", "1000 minutos de ejercicio", R.drawable.ic_tiempo, ejercicios.sumOf { it.minutos }, 1000),
         Logro("Amigo de la balanza", "Anota tu peso 4 veces", R.drawable.ic_balanza, pesos, 4)
     )
 }
 
 @Composable
-fun PantallaProgreso(base: BaseDatos, perfil: Perfil?, pesoInicial: Double, alPesarse: () -> Unit) {
+fun PantallaProgreso(base: BaseDatos, perfil: Perfil?, metaAgua: Int, pesoInicial: Double, alPesarse: () -> Unit) {
     val hoy = LocalDate.now()
     var cantidad by remember { mutableStateOf(7) }
     val dias = (cantidad - 1 downTo 0).map { hoy.minusDays(it.toLong()) }
     val desde = dias.first().toString()
     val comido = remember(cantidad) { base.caloriasPorDia(desde, hoy.toString()) }
     val ejercicios = remember(cantidad) { base.listarEjercicios(desde, hoy.toString()) }
+    val sueno = remember(cantidad) { base.sueno(desde, hoy.toString()) }
     val pesos = remember { base.listarPesos() }
     val racha = remember { calcularRacha(base.diasAnotados(), hoy) }
-    val logros = remember { calcularLogros(base, perfil, racha) }
+    val logros = remember { calcularLogros(base, metaAgua, racha) }
     val plan = perfil?.let { calcularPlan(it) }
 
     val anotados = comido.values.filter { it > 0 }
@@ -145,6 +149,16 @@ fun PantallaProgreso(base: BaseDatos, perfil: Perfil?, pesoInicial: Double, alPe
                 Barra(quemadas / meta.toDouble(), Fuego)
             }
             Text("${minutosActivos(ejercicios)} minutos activos. Lo intenso vale doble.", color = TintaSuave)
+        }
+
+        Tarjeta {
+            Text("Lo que dormiste", style = MaterialTheme.typography.titleLarge)
+            Barras(dias, dias.map { (sueno[it.toString()] ?: 0) / 60.0 }, Noche, 8, true)
+            Text(
+                if (sueno.isEmpty()) "Anota tu sueño en Hoy y aquí ves cómo vas."
+                else "En promedio ${textoMinutos(sueno.values.average().roundToInt())} por noche.",
+                color = TintaSuave
+            )
         }
 
         Text("Logros", style = MaterialTheme.typography.titleLarge)
@@ -224,7 +238,7 @@ fun LineaPeso(pesos: List<Peso>, meta: Double?) {
 }
 
 @Composable
-fun Barras(dias: List<LocalDate>, valores: List<Double>, color: Color, meta: Int) {
+fun Barras(dias: List<LocalDate>, valores: List<Double>, color: Color, meta: Int, enHoras: Boolean = false) {
     val alto = 120
     val mayor = maxOf(valores.max(), meta.toDouble(), 1.0)
     val conTexto = dias.size <= 7
@@ -241,7 +255,7 @@ fun Barras(dias: List<LocalDate>, valores: List<Double>, color: Color, meta: Int
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (conTexto) {
-                    Text(if (valor > 0) "${valor.roundToInt()}" else "", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(if (valor <= 0) "" else if (enHoras) aTexto(valor) else "${valor.roundToInt()}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
                 Box(
                     modifier = Modifier

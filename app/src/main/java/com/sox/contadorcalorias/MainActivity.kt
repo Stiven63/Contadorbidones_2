@@ -179,6 +179,8 @@ fun App() {
     val comidas = remember(fecha, cambios) { base.listarPorFecha(fecha.toString()) }
     val ejercicios = remember(fecha, cambios) { base.listarEjercicios(fecha.toString(), fecha.toString()) }
     val vasos = remember(fecha, cambios) { base.vasos(fecha.toString()) }
+    val metaAgua = remember(cambios) { metaVasos(ajustes) }
+    val sueno = remember(fecha, cambios) { base.sueno(fecha.toString(), fecha.toString())[fecha.toString()] }
     val recientes = remember(cambios) { base.recientes() }
     val racha = remember(cambios) { calcularRacha(base.diasAnotados(), LocalDate.now()) }
     // la semana parte el lunes
@@ -309,7 +311,7 @@ fun App() {
             "datos" -> salirDatos()
             "ejercicio", "rutina" -> ir("quemar")
             "pesarse" -> ir("progreso")
-            "avisos", "ajustes" -> ir("perfil")
+            "avisos", "ajustes", "metas" -> ir("perfil")
             else -> ir("inicio")
         }
     }
@@ -395,9 +397,15 @@ fun App() {
                             } else {
                                 PantallaPlan(p, true, { usarPerfil(p.copy(pesoMeta = it)) }, {}, { ir("datos") })
                             }
+                            BotonGrande("Agua, calorías y sueño", R.drawable.ic_meta) { ir("metas") }
                             BotonGrande("Recordatorios", R.drawable.ic_campana) { ir("avisos") }
                             BotonGrande("Ajustes", R.drawable.ic_ajustes) { ir("ajustes") }
                         }
+                    }
+
+                    "metas" -> {
+                        Cabecera("Tus metas", "Lo que buscas cumplir cada día", { volver() })
+                        Cuerpo { PantallaMetas(ajustes, perfil?.let { calcularPlan(it) }) { cambios++ } }
                     }
 
                     "avisos" -> {
@@ -469,6 +477,7 @@ fun App() {
                     "progreso" -> PantallaProgreso(
                         base = base,
                         perfil = perfil,
+                        metaAgua = metaAgua,
                         pesoInicial = ajustes.getString("pesoInicial", "")?.toDoubleOrNull() ?: perfil?.peso ?: 0.0,
                         alPesarse = { ir("pesarse") }
                     )
@@ -573,7 +582,11 @@ fun App() {
                         fecha = fecha,
                         comidas = comidas,
                         ejercicios = ejercicios,
+                        ajustes = ajustes,
                         vasos = vasos,
+                        metaAgua = metaAgua,
+                        sueno = sueno,
+                        quemadasSemana = semana.sumOf { it.calorias }.roundToInt(),
                         recientes = recientes,
                         perfil = perfil,
                         racha = racha,
@@ -601,6 +614,10 @@ fun App() {
                         },
                         alVasos = {
                             base.guardarVasos(fecha.toString(), it)
+                            cambios++
+                        },
+                        alSueno = {
+                            base.guardarSueno(fecha.toString(), it)
                             cambios++
                         },
                         alEliminar = {

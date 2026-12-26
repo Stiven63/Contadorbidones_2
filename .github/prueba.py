@@ -83,7 +83,9 @@ ver("Guardar"); r = [n for n in nodos() if n.get("text") == "Guardar"]; adb("she
 assert buscar("2080"), "no resto las calorias"
 ver("Repetir"); r = [n for n in nodos() if (n.get("text") or "").startswith("Arroz, ")]; adb("shell", "input", "tap", *centro(r[0])); time.sleep(2)
 foto("08_comidas"); arriba(); assert buscar("1820"), "no repitio la comida"
-ver("Agregar vaso", "content-desc"); bajar(); tocar("Agregar vaso", "content-desc"); tocar("Agregar vaso", "content-desc"); assert buscar("2 de 8"), "no sumo agua"; foto("09_balance")
+ver("250 ml"); bajar(); tocar("250 ml"); tocar("500 ml"); assert buscar("0,75 L de 2,5 L"), "no sumo agua"
+ver("Anotar 9 h"); tocar("Anotar 9 h"); assert buscar("Buen descanso"), "no anoto el sueño"; foto("09_agua_sueno")
+arriba(); ver("Tus metas"); foto("09b_metas"); assert buscar("1 de 4"), "no conto la meta de dormir"
 arriba(); tocar("Día anterior", "content-desc"); assert buscar("1800"), "se perdieron las comidas de la version anterior"
 tocar("Día siguiente", "content-desc"); print("OK comidas, agua y no se pierde lo anterior")
 
@@ -99,16 +101,19 @@ ver("Terminar y guardar"); tocar("Terminar y guardar"); print("OK ejercicio escr
 
 ir("Progreso"); foto("15_progreso"); ver("Anotar mi peso"); tocar("Anotar mi peso"); campo(0, "79"); foto("16_pesarse"); tocar("Guardar y ajustar")
 arriba(); assert buscar("79 kg") and buscar("Te faltan 4.5"), "no actualizo el peso"; foto("17_peso")
-ver("Lo que quemaste"); foto("18_graficos"); ver("Bien regado"); foto("19_logros"); print("OK peso y progreso")
+ver("Lo que quemaste"); foto("18_graficos"); ver("Lo que dormiste"); foto("18b_sueno"); ver("Bien regado"); foto("19_logros"); print("OK peso y progreso")
 arriba(); tocar("Mes"); bajar(); foto("20_mes")
 ir("Plan"); foto("21_plan"); assert not buscar("2.340"), "el plan no se ajusto con el peso nuevo"
+ver("Agua, calor"); tocar("Agua, calor"); foto("21b_metas"); tocar("3 L"); arriba(); assert buscar("3 L"), "no cambio el agua"
+ver("Poner alarma a las 08:00"); foto("21c_metas"); tocar("Poner alarma"); time.sleep(4); foto("21d_alarma")
+abrir(); adb("shell", "dumpsys", "alarm") ; ver("Tus metas"); volver = adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
 ver("Recordatorios"); tocar("Recordatorios"); foto("22_avisos")
 adb("root"); time.sleep(4); adb("wait-for-device")
-alarmas = adb("shell", "dumpsys", "alarm").count("contadorcalorias/.AvisoReceiver"); print("alarmas", alarmas); assert alarmas >= 7, "no programo las alarmas"
-for c in ("Desayuno", "Almuerzo", "agua", "mover", "Once", "resumen", "peso"):
+alarmas = adb("shell", "dumpsys", "alarm").count("contadorcalorias/.AvisoReceiver"); print("alarmas", alarmas); assert alarmas >= 10, "no programo las alarmas"
+for c in ("Desayuno", "Almuerzo", "agua", "mover", "Once", "resumen", "peso", "dormir", "despertar"):
     adb("shell", "am", "broadcast", "-n", PK + "/.AvisoReceiver", "--es", "clave", c)
 time.sleep(3); n = adb("shell", "dumpsys", "notification", "--noredact")
-for t, debe in (("Buenos d", 1), ("Hora de almorzar", 0), ("Un vasito de agua", 1), ("Te moviste hoy", 0), ("Lunes de balanza", 1), ("Así fue tu d", 1)):
+for t, debe in (("Buenos d", 1), ("A dormir", 1), ("0,75 L de 3 L", 1), ("Qué desayunaste", 1), ("Hora de almorzar", 0), ("Un vasito de agua", 1), ("Te moviste hoy", 0), ("Lunes de balanza", 1), ("Así fue tu d", 1)):
     print("  aviso", t, t in n); assert (t in n) == bool(debe), "aviso mal: " + t
 adb("shell", "cmd", "statusbar", "expand-notifications"); time.sleep(3); foto("23_notificaciones")
 adb("shell", "cmd", "statusbar", "collapse"); time.sleep(2); print("OK notificaciones")

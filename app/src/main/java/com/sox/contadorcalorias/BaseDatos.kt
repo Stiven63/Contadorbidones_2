@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 
 class Peso(val fecha: String, val kilos: Double)
 
-class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", null, 3) {
+class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -25,6 +25,11 @@ class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", nul
         )
         crearEjercicio(db)
         crearVersion3(db)
+        crearSueno(db)
+    }
+
+    private fun crearSueno(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE sueno (fecha TEXT PRIMARY KEY, minutos INTEGER NOT NULL)")
     }
 
     private fun crearEjercicio(db: SQLiteDatabase) {
@@ -50,6 +55,7 @@ class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", nul
     override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {
         if (anterior < 2) crearEjercicio(db)
         if (anterior < 3) crearVersion3(db)
+        if (anterior < 4) crearSueno(db)
     }
 
     // ---- comidas ----
@@ -183,6 +189,28 @@ class BaseDatos(context: Context) : SQLiteOpenHelper(context, "calorias.db", nul
         datos.put("fecha", fecha)
         datos.put("vasos", vasos)
         writableDatabase.insertWithOnConflict("agua", null, datos, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    // minutos dormidos por dia, la fecha es la del dia en que desperto
+    fun sueno(desde: String, hasta: String): Map<String, Int> {
+        val dias = mutableMapOf<String, Int>()
+        val cursor = readableDatabase.rawQuery(
+            "SELECT fecha, minutos FROM sueno WHERE fecha BETWEEN ? AND ?", arrayOf(desde, hasta)
+        )
+        while (cursor.moveToNext()) dias[cursor.getString(0)] = cursor.getInt(1)
+        cursor.close()
+        return dias
+    }
+
+    fun guardarSueno(fecha: String, minutos: Int?) {
+        if (minutos == null) {
+            writableDatabase.delete("sueno", "fecha = ?", arrayOf(fecha))
+            return
+        }
+        val datos = ContentValues()
+        datos.put("fecha", fecha)
+        datos.put("minutos", minutos)
+        writableDatabase.insertWithOnConflict("sueno", null, datos, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun mejorDiaAgua(): Int {
