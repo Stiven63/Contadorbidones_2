@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Contador de Calorías</string>
+    <color name="fondo_icono">#2E7D32</color>
+    <style name="Tema" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>
