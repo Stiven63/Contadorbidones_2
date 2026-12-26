@@ -2,20 +2,24 @@ package com.sox.contadorcalorias
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,122 +34,153 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
+val Durazno = Color(0xFFFFE3D9)
+
 @Composable
 fun PantallaQuemar(
     fecha: LocalDate,
     ejercicios: List<Ejercicio>,
+    semana: List<Ejercicio>,
     perfil: Perfil?,
-    alElegir: (TipoEjercicio, Int) -> Unit,
+    cargando: Boolean,
+    error: String,
+    alGuardar: (List<Ejercicio>) -> Unit,
+    alPreguntar: (String) -> Unit,
+    alElegir: (TipoEjercicio) -> Unit,
+    alRutina: (Rutina) -> Unit,
     alEliminar: (Ejercicio) -> Unit
 ) {
-    var minutos by remember { mutableStateOf(30) }
     val peso = perfil?.peso ?: PESO_SI_FALTA
+    val plan = perfil?.let { calcularPlan(it) }
     val quemadas = ejercicios.sumOf { it.calorias }.roundToInt()
-    val hechos = ejercicios.sumOf { it.minutos }
+    val quemadasSemana = semana.sumOf { it.calorias }.roundToInt()
+    var texto by remember { mutableStateOf("") }
+    var buscado by remember { mutableStateOf("") }
+    var grupo by remember { mutableStateOf("Todo") }
 
-    Cabecera("Quemar", "Lo que te moviste: ${textoFecha(fecha).lowercase()}") {
+    Cabecera("Quemar", textoFecha(fecha)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icono(R.drawable.ic_fuego, Sol, Modifier.size(52.dp))
             Column {
                 Text("$quemadas kcal", style = MaterialTheme.typography.displayMedium, color = Color.White)
-                Text("quemadas con ejercicio", color = Color(0xFFD9E5DD))
+                Text(
+                    "quemadas en ${textoMinutos(ejercicios.sumOf { it.minutos })} de ejercicio",
+                    color = Color(0xFFD9E5DD)
+                )
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Barra(hechos / MINUTOS_DIA.toDouble(), Sol, BosqueClaro)
-        Text(
-            if (hechos >= MINUTOS_DIA) "$hechos min. Meta de movimiento lista" else "$hechos de $MINUTOS_DIA min de movimiento",
-            color = Color.White
-        )
+        if (plan != null) {
+            Barra(quemadasSemana / plan.quemarSemana.toDouble(), Sol, BosqueClaro)
+            Text("Esta semana: $quemadasSemana de ${plan.quemarSemana} kcal", color = Color.White)
+        }
     }
 
     Cuerpo {
+        Tarjeta(fondo = Pulpa) {
+            Text("¿Qué hiciste?", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(
+                value = texto,
+                onValueChange = { texto = it },
+                placeholder = { Text("Ej: jugué fútbol 1 hora en cemento 5x5") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            val entendidos = entenderEjercicios(texto)
+            for (e in entendidos) {
+                val m = e.minutos ?: 30
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Redondo(e.tipo.icono, Color.White, FuegoOscuro)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(e.tipo.nombre, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (e.minutos == null) "30 min, no me dijiste cuánto" else textoMinutos(m),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Text(
+                        "${caloriasEjercicio(e.tipo.met, peso, m).roundToInt()} kcal",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
+            }
+            if (entendidos.isNotEmpty()) {
+                Button(
+                    onClick = {
+                        alGuardar(entendidos.map {
+                            val m = it.minutos ?: 30
+                            Ejercicio(
+                                fecha = fecha.toString(), nombre = it.tipo.nombre, minutos = m,
+                                calorias = caloriasEjercicio(it.tipo.met, peso, m), met = it.tipo.met
+                            )
+                        })
+                        texto = ""
+                    },
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) { Text("Agregar") }
+            } else if (texto.trim().length > 3) {
+                Text("No lo tengo en mi lista, pero la IA lo puede calcular.", style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = { alPreguntar(texto) },
+                    enabled = !cargando,
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) { Text(if (cargando) "Calculando..." else "Calcular con IA") }
+            }
+            if (error.isNotEmpty()) Text(error, color = Color(0xFF8A2409))
+        }
+
         if (ejercicios.isNotEmpty()) {
             Tarjeta {
                 Text("Lo que hiciste", style = MaterialTheme.typography.titleLarge)
                 for (e in ejercicios) {
                     Fila(
-                        iconoDe(e.nombre), Color(0xFFFFE3D9), FuegoOscuro, e.nombre, "${e.minutos} min",
+                        iconoDe(e.nombre), Durazno, FuegoOscuro, e.nombre, textoMinutos(e.minutos),
                         "${e.calorias.roundToInt()} kcal"
                     ) { alEliminar(e) }
                 }
             }
         }
 
-        Text("¿Cómo te quieres mover?", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (m in listOf(15, 30, 45, 60)) {
-                FilterChip(
-                    selected = minutos == m,
-                    onClick = { minutos = m },
-                    label = { Text("$m min") },
-                    shape = CircleShape
-                )
-            }
-        }
-        if (perfil == null) {
-            Text(
-                "Calculado para una persona de 70 kg. Llena tu perfil para que sea con tu peso.",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        for (par in TIPOS.chunked(2)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (tipo in par) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(Color.White)
-                            .clickable { alElegir(tipo, minutos) }
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Redondo(tipo.icono, Color(0xFFFFE3D9), FuegoOscuro)
-                        Text(tipo.nombre, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "${caloriasEjercicio(tipo.met, peso, minutos).roundToInt()} kcal",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = FuegoOscuro
-                        )
-                    }
-                }
-            }
-        }
+        Text("Rutinas guiadas", style = MaterialTheme.typography.titleLarge)
+        ListaRutinas(alRutina)
 
-        if (perfil != null) {
-            val reposo = gastoReposo(perfil).roundToInt()
-            val gastoTotal = calcularPlan(perfil).mantencion
-            Tarjeta {
-                Text("Lo que gasta tu cuerpo al día", style = MaterialTheme.typography.titleLarge)
-                Text("Unas $gastoTotal kcal", style = MaterialTheme.typography.headlineMedium)
+        Text("Todas las actividades", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(
+            value = buscado,
+            onValueChange = { buscado = it },
+            placeholder = { Text("Buscar") },
+            leadingIcon = { Icono(R.drawable.ic_buscar, TintaSuave, Modifier.size(20.dp)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (g in GRUPOS) {
+                FilterChip(selected = g == grupo, onClick = { grupo = g }, label = { Text(g) }, shape = CircleShape)
+            }
+        }
+        val filtro = limpiar(buscado.trim())
+        val lista = TIPOS.filter {
+            (grupo == "Todo" || it.grupo == grupo) &&
+                (filtro.isEmpty() || limpiar(it.nombre).contains(filtro) || it.palabras.contains(filtro))
+        }
+        Tarjeta {
+            if (lista.isEmpty()) Text("No la encontré. Escríbela arriba y la calculo con IA.", color = TintaSuave)
+            else Text("Calorías en 30 minutos con tu peso", style = MaterialTheme.typography.bodySmall, color = TintaSuave)
+            for (t in lista) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(18.dp).clip(CircleShape),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { alElegir(t) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(Modifier.weight(reposo.toFloat()).fillMaxHeight().background(Bosque))
-                    Box(Modifier.weight((gastoTotal - reposo).coerceAtLeast(1).toFloat()).fillMaxHeight().background(Fuego))
+                    Redondo(t.icono, Durazno, FuegoOscuro)
+                    Text(t.nombre, modifier = Modifier.weight(1f))
+                    Text(
+                        "${caloriasEjercicio(t.met, peso, 30).roundToInt()} kcal",
+                        style = MaterialTheme.typography.titleMedium, color = FuegoOscuro
+                    )
                 }
-                Leyenda(Bosque, "En reposo: respirar, pensar, vivir", "$reposo kcal")
-                Leyenda(Fuego, "Moverte y tus entrenos de siempre", "${gastoTotal - reposo} kcal")
-                Text(
-                    "Tu meta de comida ya cuenta todo esto, así que no tienes que quemar lo que comes " +
-                        "ni comer menos si un día no entrenas.",
-                    color = TintaSuave
-                )
             }
-        }
-
-        Tarjeta(fondo = Pulpa) {
-            Text("¿Cuánto moverse?", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "La OMS recomienda 150 a 300 minutos moderados a la semana, más fuerza 2 días. " +
-                    "Son unos 30 minutos, 5 días."
-            )
-            Text(
-                "Para ti, 30 min caminando rápido son unas " +
-                    "${caloriasEjercicio(4.8, peso, 30).roundToInt()} kcal. Descansar también es parte del plan."
-            )
         }
     }
 }
@@ -159,40 +194,66 @@ fun Leyenda(color: Color, texto: String, valor: String) {
     }
 }
 
+// reposo y movimiento en una sola barra
 @Composable
-fun PantallaEjercicio(
-    tipo: TipoEjercicio,
-    minutosInicial: Int,
-    peso: Double,
-    alGuardar: (Int, Double) -> Unit
-) {
-    var minutos by remember { mutableStateOf(minutosInicial.toString()) }
-    var reloj by remember { mutableStateOf("") }
+fun BarraGasto(reposo: Int, total: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(18.dp).clip(CircleShape),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Box(Modifier.weight(reposo.toFloat()).fillMaxHeight().background(Bosque))
+        Box(Modifier.weight((total - reposo).coerceAtLeast(1).toFloat()).fillMaxHeight().background(Fuego))
+    }
+    Leyenda(Bosque, "En reposo: respirar, pensar, vivir", "$reposo kcal")
+    Leyenda(Fuego, "Moverte y entrenar", "${total - reposo} kcal")
+}
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PantallaEjercicio(tipo: TipoEjercicio, peso: Double, alGuardar: (Int, Double, Double) -> Unit) {
+    var minutos by remember { mutableStateOf("30") }
+    var reloj by remember { mutableStateOf("") }
+    var intensidad by remember { mutableStateOf("Normal") }
+
+    val met = tipo.met * when (intensidad) {
+        "Suave" -> 0.85
+        "Fuerte" -> 1.15
+        else -> 1.0
+    }
     val m = minutos.trim().toIntOrNull()
-    val minutosBien = m != null && m in 1..480
+    val minutosBien = m != null && m in 1..600
     val delReloj = aNumero(reloj)
     val relojBien = reloj.isBlank() || (delReloj != null && delReloj in 1.0..5000.0)
-    val calorias = if (reloj.isNotBlank()) delReloj ?: 0.0 else caloriasEjercicio(tipo.met, peso, m ?: 0)
+    val calorias = if (reloj.isNotBlank()) delReloj ?: 0.0 else caloriasEjercicio(met, peso, m ?: 0)
 
     Tarjeta {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Redondo(tipo.icono, Color(0xFFFFE3D9), FuegoOscuro)
-            Text(tipo.detalle, modifier = Modifier.weight(1f))
+        Text("¿Cuánto rato?", style = MaterialTheme.typography.titleLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (opcion in listOf(10, 15, 20, 25, 30, 45, 60, 90, 120)) {
+                FilterChip(
+                    selected = m == opcion,
+                    onClick = { minutos = opcion.toString() },
+                    label = { Text(textoMinutos(opcion)) },
+                    shape = CircleShape
+                )
+            }
         }
-        CampoDato("Minutos", minutos, Modifier.fillMaxWidth()) { minutos = it }
+        CampoDato("O escribe los minutos", minutos, Modifier.fillMaxWidth()) { minutos = it }
+        Opciones("¿Qué tan fuerte le diste?", listOf("Suave", "Normal", "Fuerte"), intensidad) { intensidad = it }
         CampoDato("kcal de tu reloj (opcional)", reloj, Modifier.fillMaxWidth()) { reloj = it }
+    }
+    Tarjeta(fondo = Durazno) {
         if (!minutosBien) {
-            Text("Los minutos van de 1 a 480", color = MaterialTheme.colorScheme.error)
+            Text("Los minutos van de 1 a 600", color = MaterialTheme.colorScheme.error)
         } else if (!relojBien) {
             Text("Revisa las kcal del reloj", color = MaterialTheme.colorScheme.error)
         } else {
             Text("${calorias.roundToInt()} kcal", style = MaterialTheme.typography.displayMedium, color = FuegoOscuro)
         }
-        Text("Es una estimación, depende de la intensidad.", style = MaterialTheme.typography.bodySmall, color = TintaSuave)
+        Text("Es una estimación con tu peso de ${aTexto(peso)} kg.", style = MaterialTheme.typography.bodySmall)
     }
     Button(
-        onClick = { alGuardar(m ?: 0, calorias) },
+        onClick = { alGuardar(m ?: 0, calorias, met) },
         enabled = minutosBien && relojBien,
         modifier = Modifier.fillMaxWidth().height(54.dp)
     ) { Text("Guardar ejercicio") }

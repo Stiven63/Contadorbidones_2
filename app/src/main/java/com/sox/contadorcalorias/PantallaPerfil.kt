@@ -1,7 +1,6 @@
 package com.sox.contadorcalorias
 
 import android.content.SharedPreferences
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,7 +14,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,12 +23,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
 // null si todavia no llena el perfil
 fun leerPerfil(ajustes: SharedPreferences): Perfil? {
@@ -44,11 +39,13 @@ fun leerPerfil(ajustes: SharedPreferences): Perfil? {
         objetivo = texto("objetivo"),
         cintura = aNumero(texto("cintura")),
         cuello = aNumero(texto("cuello")),
-        cadera = aNumero(texto("cadera"))
+        cadera = aNumero(texto("cadera")),
+        pesoMeta = aNumero(texto("pesoMeta"))
     )
 }
 
-fun guardarPerfil(ajustes: SharedPreferences, p: Perfil, plan: Plan) {
+// el peso meta queda fijo al guardar, y el plan se calcula siempre a partir de el
+fun guardarPerfil(ajustes: SharedPreferences, p: Perfil) {
     ajustes.edit()
         .putString("sexo", p.sexo)
         .putString("edad", p.edad.toString())
@@ -59,10 +56,7 @@ fun guardarPerfil(ajustes: SharedPreferences, p: Perfil, plan: Plan) {
         .putString("cintura", p.cintura?.let { aTexto(it) } ?: "")
         .putString("cuello", p.cuello?.let { aTexto(it) } ?: "")
         .putString("cadera", p.cadera?.let { aTexto(it) } ?: "")
-        .putString("meta", plan.calorias.toString())
-        .putInt("metaProteinas", plan.proteinas)
-        .putInt("metaCarbos", plan.carbos)
-        .putInt("metaGrasas", plan.grasas)
+        .putString("pesoMeta", calcularPlan(p).pesoMeta.toString())
         .putBoolean("perfilVisto", true)
         .apply()
 }
@@ -125,7 +119,7 @@ fun PantallaPerfil(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Medidas (opcional)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Sirven para estimar tu grasa corporal y tu peso en definición. " +
+                "Con esto tu grasa corporal y tu peso ideal salen más exactos. " +
                     "Mide con huincha, sin apretar: cintura a la altura del ombligo y cuello bajo la nuez.",
                 style = MaterialTheme.typography.bodySmall
             )
@@ -174,72 +168,4 @@ fun CampoDato(titulo: String, valor: String, modifier: Modifier, alCambiar: (Str
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = modifier
     )
-}
-
-@Composable
-fun PantallaPlan(perfil: Perfil, guardado: Boolean, alUsar: (Plan) -> Unit, alCambiar: () -> Unit) {
-    val plan = calcularPlan(perfil)
-
-    Tarjeta(fondo = Pulpa) {
-        Text("${plan.calorias} kcal", style = MaterialTheme.typography.displayMedium, color = Bosque)
-        Text("al día. Para mantener tu peso serían unas ${plan.mantencion} kcal.")
-    }
-    Tarjeta {
-        Text("Tus macros", style = MaterialTheme.typography.titleLarge)
-        DatoIcono(R.drawable.ic_proteina, Fuego, "Proteínas", "${plan.proteinas} g")
-        DatoIcono(R.drawable.ic_carbo, Sol, "Carbos", "${plan.carbos} g")
-        DatoIcono(R.drawable.ic_grasa, Cascara, "Grasas", "${plan.grasas} g")
-    }
-
-    if (plan.aviso.isNotEmpty()) {
-        Text(plan.aviso, color = MaterialTheme.colorScheme.error)
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Tu peso", style = MaterialTheme.typography.titleLarge)
-            Dato("Ahora", "${aTexto(perfil.peso)} kg")
-            Dato("Saludable para tu estatura", "${plan.pesoMin.roundToInt()} a ${plan.pesoMax.roundToInt()} kg")
-            if (plan.grasaCorporal != null && plan.pesoDefinicion != null) {
-                Dato("Grasa corporal estimada", "${plan.grasaCorporal.roundToInt()} %")
-                Dato("Recomendado en definición", "${plan.pesoDefinicion.roundToInt()} kg")
-                if (perfil.peso <= plan.pesoDefinicion + 0.5) {
-                    Text("Ya estás en un peso de definición, no necesitas bajar más.")
-                }
-            } else {
-                Text("Agrega cintura y cuello para calcular tu peso recomendado en definición.")
-            }
-        }
-    }
-
-    Text(
-        "Son estimaciones para adultos sanos. El rango por estatura no distingue músculo de grasa. " +
-            "Si estás embarazada o tienes alguna enfermedad, míralo con un nutricionista.",
-        style = MaterialTheme.typography.bodySmall
-    )
-    if (!guardado) {
-        Button(onClick = { alUsar(plan) }, modifier = Modifier.fillMaxWidth().height(54.dp)) {
-            Text("Usar este plan")
-        }
-    }
-    OutlinedButton(onClick = alCambiar, modifier = Modifier.fillMaxWidth().height(54.dp)) {
-        Text("Cambiar mis datos")
-    }
-}
-
-@Composable
-fun DatoIcono(@DrawableRes icono: Int, color: Color, titulo: String, valor: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Redondo(icono, color.copy(alpha = 0.22f), Tinta)
-        Text(titulo, modifier = Modifier.weight(1f))
-        Text(valor, style = MaterialTheme.typography.titleLarge)
-    }
-}
-
-@Composable
-fun Dato(titulo: String, valor: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(titulo, modifier = Modifier.weight(1f))
-        Text(valor, style = MaterialTheme.typography.titleMedium)
-    }
 }

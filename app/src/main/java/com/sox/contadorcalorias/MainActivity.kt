@@ -1,10 +1,13 @@
 package com.sox.contadorcalorias
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -44,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,7 +70,9 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -155,43 +162,82 @@ fun App() {
     var pantalla by remember {
         mutableStateOf(if (ajustes.getBoolean("perfilVisto", false)) "inicio" else "datos")
     }
-    var perfil by remember { mutableStateOf<Perfil?>(null) }
+    var perfil by remember { mutableStateOf(leerPerfil(ajustes)) }
+    var borrador by remember { mutableStateOf<Perfil?>(null) }
     var fecha by remember { mutableStateOf(LocalDate.now()) }
-    var comidas by remember { mutableStateOf(base.listarPorFecha(fecha.toString())) }
-    var ejercicios by remember { mutableStateOf(base.listarEjercicios(fecha.toString(), fecha.toString())) }
+    var momento by remember { mutableStateOf("Almuerzo") }
     var tipo by remember { mutableStateOf(TIPOS[0]) }
-    var minutos by remember { mutableStateOf(30) }
+    var rutina by remember { mutableStateOf(RUTINAS[0]) }
     var filas by remember { mutableStateOf(listOf<FilaEditable>()) }
+    var ideas by remember { mutableStateOf(listOf<Idea>()) }
     var cargando by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var conPermiso by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
 
-    fun cambiarFecha(nueva: LocalDate) {
-        fecha = nueva
-        comidas = base.listarPorFecha(nueva.toString())
-        ejercicios = base.listarEjercicios(nueva.toString(), nueva.toString())
+    // cada vez que se guarda o borra algo esto sube, y las listas se leen de nuevo
+    var cambios by remember { mutableStateOf(0) }
+    val comidas = remember(fecha, cambios) { base.listarPorFecha(fecha.toString()) }
+    val ejercicios = remember(fecha, cambios) { base.listarEjercicios(fecha.toString(), fecha.toString()) }
+    val vasos = remember(fecha, cambios) { base.vasos(fecha.toString()) }
+    val recientes = remember(cambios) { base.recientes() }
+    val racha = remember(cambios) { calcularRacha(base.diasAnotados(), LocalDate.now()) }
+    // la semana parte el lunes
+    val semana = remember(fecha, cambios) {
+        val lunes = fecha.with(DayOfWeek.MONDAY)
+        base.listarEjercicios(lunes.toString(), lunes.plusDays(6).toString())
     }
 
-    fun analizar(uri: Uri) {
-        val key = ajustes.getString("apiKey", "") ?: ""
-        val modelo = ajustes.getString("modelo", MODELO_INICIAL) ?: MODELO_INICIAL
+    val permiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        conPermiso = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    fun pedirPermiso() {
+        if (Build.VERSION.SDK_INT >= 33 && !ajustes.getBoolean("permisoPedido", false)) {
+            ajustes.edit().putBoolean("permisoPedido", true).apply()
+            permiso.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            // si ya dijo que no, Android solo deja activarlo desde los ajustes del celular
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            )
+        }
+    }
+
+    fun usarPerfil(p: Perfil) {
+        val antes = perfil
+        guardarPerfil(ajustes, p)
+        perfil = leerPerfil(ajustes)
+        // si cambia de objetivo o de meta, el camino parte de nuevo desde el peso de hoy
+        if (antes == null || antes.objetivo != p.objetivo || !ajustes.contains("pesoInicial")) {
+            ajustes.edit().putString("pesoInicial", p.peso.toString()).apply()
+        }
+        if (antes == null || antes.peso != p.peso || base.listarPesos().isEmpty()) {
+            base.guardarPeso(LocalDate.now().toString(), p.peso)
+        }
+        programarAvisos(context)
+        cambios++
+    }
+
+    LaunchedEffect(Unit) {
+        // quien viene de una version anterior ya tenia perfil pero no peso meta
+        perfil?.let { if (it.pesoMeta == null) usarPerfil(it) }
+        programarAvisos(context)
+    }
+    LaunchedEffect(perfil == null) {
+        if (perfil != null && Build.VERSION.SDK_INT >= 33 && !conPermiso && !ajustes.getBoolean("permisoPedido", false)) pedirPermiso()
+    }
+
+    fun gemini() = Gemini(
+        ajustes.getString("apiKey", "") ?: "",
+        ajustes.getString("modelo", MODELO_INICIAL) ?: MODELO_INICIAL
+    )
+
+    // corre algo que usa internet sin pegar la pantalla, y muestra el error si falla
+    fun conInternet(accion: suspend () -> Unit) {
         cargando = true
         error = ""
         scope.launch {
             try {
-                val lista = withContext(Dispatchers.IO) {
-                    analizarFoto(prepararFoto(context, uri), key, modelo)
-                }
-                if (lista.isEmpty()) {
-                    error = "No encontré comida en la foto"
-                } else {
-                    filas = lista.map {
-                        FilaEditable(
-                            it.nombre, aTexto(it.gramos), aTexto(it.calorias100),
-                            aTexto(it.proteinas100), aTexto(it.carbos100), aTexto(it.grasas100)
-                        )
-                    }
-                    pantalla = "revisar"
-                }
+                accion()
             } catch (e: IOException) {
                 error = "No se pudo conectar o abrir la foto. Revisa tu internet."
             } catch (e: org.json.JSONException) {
@@ -201,6 +247,21 @@ fun App() {
             }
             cargando = false
         }
+    }
+
+    fun revisar(lista: List<Comida>) {
+        filas = lista.map {
+            FilaEditable(
+                it.nombre, aTexto(it.gramos), aTexto(it.calorias100),
+                aTexto(it.proteinas100), aTexto(it.carbos100), aTexto(it.grasas100)
+            )
+        }
+        pantalla = "revisar"
+    }
+
+    fun analizar(uri: Uri) = conInternet {
+        val lista = withContext(Dispatchers.IO) { gemini().comidaDeFoto(prepararFoto(context, uri)) }
+        if (lista.isEmpty()) error = "No encontré comida en la foto" else revisar(lista)
     }
 
     val archivoFoto = remember { File(context.cacheDir, "foto.jpg") }
@@ -227,34 +288,44 @@ fun App() {
         }
     }
 
-    fun salirPerfil() {
-        ajustes.edit().putBoolean("perfilVisto", true).apply()
-        perfil = null
-        pantalla = "inicio"
+    fun elegirMomento() {
+        momento = momentoPorHora(LocalTime.now().hour)
     }
 
-    BackHandler(enabled = pantalla != "inicio") {
+    fun ir(nueva: String) {
+        error = ""
+        pantalla = nueva
+    }
+
+    fun salirDatos() {
+        ajustes.edit().putBoolean("perfilVisto", true).apply()
+        borrador = null
+        ir("inicio")
+    }
+
+    fun volver() {
         when (pantalla) {
             "plan" -> pantalla = "datos"
-            "datos" -> salirPerfil()
-            "ejercicio" -> pantalla = "quemar"
-            else -> pantalla = "inicio"
+            "datos" -> salirDatos()
+            "ejercicio", "rutina" -> ir("quemar")
+            "pesarse" -> ir("progreso")
+            "avisos", "ajustes" -> ir("perfil")
+            else -> ir("inicio")
         }
     }
-
-    val perfilGuardado = leerPerfil(ajustes)
-    val meta = aNumero(ajustes.getString("meta", "") ?: "") ?: 0.0
+    BackHandler(enabled = pantalla != "inicio") { volver() }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (pantalla in listOf("inicio", "quemar", "semana", "perfil")) {
+            if (pantalla in listOf("inicio", "quemar", "progreso", "perfil")) {
                 BarraAbajo(
                     pantalla = pantalla,
                     camaraActiva = !cargando,
-                    alCambiar = { pantalla = it },
+                    alCambiar = { ir(it) },
                     alCamara = {
-                        pantalla = "inicio"
+                        ir("inicio")
+                        elegirMomento()
                         conKey { camara.launch(uriFoto) }
                     }
                 )
@@ -276,119 +347,203 @@ fun App() {
                     "datos" -> {
                         Cabecera(
                             "Cuéntame de ti",
-                            "Con esto calculo tus calorías, tus macros y tu peso recomendado. Queda solo en tu celular."
+                            "Con esto calculo tu peso ideal y cuánto comer para llegar. Queda solo en tu celular."
                         )
                         Cuerpo {
                             PantallaPerfil(
                                 ajustes = ajustes,
-                                borrador = perfil,
+                                borrador = borrador,
                                 alCalcular = {
-                                    perfil = it
+                                    borrador = it
                                     pantalla = "plan"
                                 },
-                                alVolver = { salirPerfil() }
+                                alVolver = { salirDatos() }
                             )
                         }
                     }
 
-                    "plan" -> perfil?.let { p ->
-                        Cabecera("Tu plan", "${p.objetivo}, entrenando: ${p.entreno.lowercase()}", { pantalla = "datos" })
+                    "plan" -> borrador?.let { p ->
+                        Cabecera("Tu plan", "${p.objetivo}, entrenando: ${p.entreno.lowercase()}", { volver() })
                         Cuerpo {
                             PantallaPlan(
                                 perfil = p,
                                 guardado = false,
+                                alMover = { borrador = p.copy(pesoMeta = it) },
                                 alUsar = {
-                                    guardarPerfil(ajustes, p, it)
-                                    salirPerfil()
+                                    usarPerfil(p)
+                                    salirDatos()
                                 },
-                                alCambiar = { pantalla = "datos" }
+                                alCambiar = { volver() }
                             )
                         }
                     }
 
                     "perfil" -> {
+                        val p = perfil
                         Cabecera(
-                            "Tu perfil",
-                            if (perfilGuardado == null) "Todavía no me cuentas de ti"
-                            else "${perfilGuardado.objetivo}, entrenando: ${perfilGuardado.entreno.lowercase()}"
+                            "Tu plan",
+                            if (p == null) "Todavía no me cuentas de ti"
+                            else "${p.objetivo}, entrenando: ${p.entreno.lowercase()}"
                         )
                         Cuerpo {
-                            if (perfilGuardado == null) {
+                            if (p == null) {
                                 Tarjeta(fondo = Pulpa) {
                                     Text("Arma tu plan", style = MaterialTheme.typography.titleLarge)
-                                    Text("Calorías, macros y peso recomendado según tu objetivo.")
-                                    Button(onClick = { pantalla = "datos" }) { Text("Llenar mi perfil") }
+                                    Text("Peso ideal, calorías y macros según tu objetivo.")
+                                    Button(onClick = { ir("datos") }) { Text("Llenar mi perfil") }
                                 }
                             } else {
-                                PantallaPlan(perfilGuardado, true, {}, { pantalla = "datos" })
+                                PantallaPlan(p, true, { usarPerfil(p.copy(pesoMeta = it)) }, {}, { ir("datos") })
                             }
-                            BotonIcono("Ajustes", R.drawable.ic_ajustes, Modifier.fillMaxWidth().height(54.dp)) {
-                                pantalla = "ajustes"
-                            }
+                            BotonGrande("Recordatorios", R.drawable.ic_campana) { ir("avisos") }
+                            BotonGrande("Ajustes", R.drawable.ic_ajustes) { ir("ajustes") }
                         }
+                    }
+
+                    "avisos" -> {
+                        Cabecera("Recordatorios", "Te aviso según cómo va tu día, no de más", { volver() })
+                        Cuerpo { PantallaAvisos(ajustes, conPermiso) { pedirPermiso() } }
                     }
 
                     "quemar" -> PantallaQuemar(
                         fecha = fecha,
                         ejercicios = ejercicios,
-                        perfil = perfilGuardado,
-                        alElegir = { t, m ->
-                            tipo = t
-                            minutos = m
-                            pantalla = "ejercicio"
+                        semana = semana,
+                        perfil = perfil,
+                        cargando = cargando,
+                        error = error,
+                        alGuardar = { lista ->
+                            lista.forEach { base.guardarEjercicio(it) }
+                            cambios++
+                        },
+                        alPreguntar = { texto ->
+                            conKey {
+                                conInternet {
+                                    val lista = withContext(Dispatchers.IO) {
+                                        gemini().ejercicios(texto, fecha.toString(), perfil?.peso ?: PESO_SI_FALTA)
+                                    }
+                                    if (lista.isEmpty()) error = "No entendí qué ejercicio fue"
+                                    lista.forEach { base.guardarEjercicio(it) }
+                                    cambios++
+                                }
+                            }
+                        },
+                        alElegir = {
+                            tipo = it
+                            ir("ejercicio")
+                        },
+                        alRutina = {
+                            rutina = it
+                            ir("rutina")
                         },
                         alEliminar = {
                             base.eliminarEjercicio(it.id)
-                            cambiarFecha(fecha)
+                            cambios++
                         }
                     )
 
                     "ejercicio" -> {
-                        Cabecera(tipo.nombre, "Se guarda en: ${textoFecha(fecha).lowercase()}", { pantalla = "quemar" })
+                        Cabecera(tipo.nombre, "Se guarda en: ${textoFecha(fecha).lowercase()}", { volver() })
                         Cuerpo {
-                            PantallaEjercicio(tipo, minutos, perfilGuardado?.peso ?: PESO_SI_FALTA) { m, kcal ->
+                            PantallaEjercicio(tipo, perfil?.peso ?: PESO_SI_FALTA) { m, kcal, met ->
                                 base.guardarEjercicio(
-                                    Ejercicio(fecha = fecha.toString(), nombre = tipo.nombre, minutos = m, calorias = kcal)
+                                    Ejercicio(fecha = fecha.toString(), nombre = tipo.nombre, minutos = m, calorias = kcal, met = met)
                                 )
-                                cambiarFecha(fecha)
-                                pantalla = "quemar"
+                                cambios++
+                                ir("quemar")
                             }
                         }
                     }
 
-                    "semana" -> {
-                        val hoy = LocalDate.now()
-                        val dias = (6 downTo 0).map { hoy.minusDays(it.toLong()) }
-                        val desde = dias.first().toString()
-                        PantallaSemana(
-                            dias = dias,
-                            comido = remember { base.caloriasPorDia(desde, hoy.toString()) },
-                            ejercicios = remember { base.listarEjercicios(desde, hoy.toString()) },
-                            meta = meta
-                        )
+                    "rutina" -> {
+                        Cabecera(rutina.nombre, "${rutina.detalle}, unos ${rutina.minutos} min", { volver() })
+                        Cuerpo {
+                            PantallaRutina(rutina, perfil?.peso ?: PESO_SI_FALTA, {
+                                base.guardarEjercicio(it)
+                                cambios++
+                                ir("quemar")
+                            }, fecha.toString())
+                        }
+                    }
+
+                    "progreso" -> PantallaProgreso(
+                        base = base,
+                        perfil = perfil,
+                        pesoInicial = ajustes.getString("pesoInicial", "")?.toDoubleOrNull() ?: perfil?.peso ?: 0.0,
+                        alPesarse = { ir("pesarse") }
+                    )
+
+                    "pesarse" -> {
+                        Cabecera("Tu peso de hoy", "Con esto tu plan se ajusta solo", { volver() })
+                        Cuerpo {
+                            PantallaPeso(perfil?.peso) { kilos ->
+                                base.guardarPeso(LocalDate.now().toString(), kilos)
+                                val p = perfil
+                                if (p != null) usarPerfil(p.copy(peso = kilos)) else cambios++
+                                ir("progreso")
+                            }
+                        }
                     }
 
                     "ajustes" -> {
-                        Cabecera("Ajustes", alVolver = { pantalla = "inicio" })
+                        Cabecera("Ajustes", alVolver = { volver() })
                         Cuerpo {
                             PantallaAjustes(
                                 keyActual = ajustes.getString("apiKey", "") ?: "",
                                 modeloActual = ajustes.getString("modelo", MODELO_INICIAL) ?: MODELO_INICIAL,
-                                metaActual = ajustes.getString("meta", "") ?: "",
-                                alGuardar = { key, modelo, nuevaMeta ->
-                                    // si cambia la meta a mano, los macros del plan ya no calzan
-                                    if (nuevaMeta.trim() != (ajustes.getString("meta", "") ?: "")) {
-                                        ajustes.edit()
-                                            .remove("metaProteinas").remove("metaCarbos").remove("metaGrasas")
-                                            .apply()
-                                    }
+                                alGuardar = { key, modelo ->
                                     ajustes.edit()
                                         .putString("apiKey", key.trim())
                                         .putString("modelo", modelo.trim().ifEmpty { MODELO_INICIAL })
-                                        .putString("meta", nuevaMeta.trim())
                                         .apply()
-                                    pantalla = "inicio"
+                                    ir("inicio")
                                 }
+                            )
+                        }
+                    }
+
+                    "escribir" -> {
+                        Cabecera("¿Qué comiste?", "Escríbelo como lo dirías y calculo todo", { volver() })
+                        Cuerpo {
+                            PantallaEscribir(
+                                cargando = cargando,
+                                error = error,
+                                alCalcular = { texto ->
+                                    conKey {
+                                        conInternet {
+                                            val lista = withContext(Dispatchers.IO) { gemini().comidaDeTexto(texto) }
+                                            if (lista.isEmpty()) error = "No entendí qué comida fue" else revisar(lista)
+                                        }
+                                    }
+                                },
+                                alManual = {
+                                    filas = listOf(FilaEditable())
+                                    ir("revisar")
+                                }
+                            )
+                        }
+                    }
+
+                    "ideas" -> {
+                        val plan = perfil?.let { calcularPlan(it) }
+                        val quedan = (plan?.calorias ?: 2000) - comidas.sumOf { it.calorias() }.roundToInt()
+                        val faltaProteina = (plan?.proteinas ?: 100) - comidas.sumOf { it.proteinas() }.roundToInt()
+                        Cabecera("¿Qué puedo comer?", alVolver = { volver() })
+                        Cuerpo {
+                            PantallaIdeas(
+                                momento, quedan, ideas, cargando, error,
+                                alPedir = { gusto ->
+                                    conKey {
+                                        conInternet {
+                                            // un plato normal, ni gigante ni diminuto aunque quede poco
+                                            val kcal = quedan.coerceIn(250, 800)
+                                            ideas = withContext(Dispatchers.IO) {
+                                                gemini().ideas(momento, kcal, faltaProteina.coerceIn(15, 50), gusto)
+                                            }
+                                        }
+                                    }
+                                },
+                                alElegir = { revisar(listOf(it)) }
                             )
                         }
                     }
@@ -397,16 +552,18 @@ fun App() {
                         Cabecera(
                             "Revisa tu plato",
                             "Los gramos son una estimación. Corrígelos y las calorías se recalculan solas.",
-                            { pantalla = "inicio" }
+                            { volver() }
                         )
                         Cuerpo {
+                            Opciones("¿Cuándo fue?", MOMENTOS, momento) { momento = it }
                             PantallaRevisar(
                                 filas = filas,
                                 alCambiar = { filas = it },
                                 alGuardar = {
-                                    filas.mapNotNull { aComida(it, fecha.toString()) }.forEach { base.guardar(it) }
-                                    cambiarFecha(fecha)
-                                    pantalla = "inicio"
+                                    filas.mapNotNull { aComida(it, fecha.toString()) }
+                                        .forEach { base.guardar(it.copy(momento = momento)) }
+                                    cambios++
+                                    ir("inicio")
                                 }
                             )
                         }
@@ -416,25 +573,41 @@ fun App() {
                         fecha = fecha,
                         comidas = comidas,
                         ejercicios = ejercicios,
-                        meta = meta,
-                        metaProteinas = ajustes.getInt("metaProteinas", 0),
-                        metaCarbos = ajustes.getInt("metaCarbos", 0),
-                        metaGrasas = ajustes.getInt("metaGrasas", 0),
-                        objetivo = ajustes.getString("objetivo", "") ?: "",
+                        vasos = vasos,
+                        recientes = recientes,
+                        perfil = perfil,
+                        racha = racha,
                         cargando = cargando,
                         error = error,
-                        alCambiarFecha = { cambiarFecha(it) },
-                        alGaleria = { conKey { galeria.launch("image/*") } },
-                        alManual = {
-                            error = ""
-                            filas = listOf(FilaEditable())
-                            pantalla = "revisar"
+                        alCambiarFecha = { fecha = it },
+                        alGaleria = {
+                            elegirMomento()
+                            conKey { galeria.launch("image/*") }
+                        },
+                        alEscribir = {
+                            elegirMomento()
+                            ir("escribir")
+                        },
+                        alIdeas = {
+                            elegirMomento()
+                            ideas = listOf()
+                            ir("ideas")
+                        },
+                        alRepetir = {
+                            base.guardar(
+                                it.copy(id = 0, fecha = fecha.toString(), momento = momentoPorHora(LocalTime.now().hour))
+                            )
+                            cambios++
+                        },
+                        alVasos = {
+                            base.guardarVasos(fecha.toString(), it)
+                            cambios++
                         },
                         alEliminar = {
                             base.eliminar(it.id)
-                            cambiarFecha(fecha)
+                            cambios++
                         },
-                        alPerfil = { pantalla = "datos" }
+                        alPerfil = { ir("datos") }
                     )
                 }
             }
@@ -465,8 +638,8 @@ fun BarraAbajo(pantalla: String, camaraActiva: Boolean, alCambiar: (String) -> U
         ) {
             Icono(R.drawable.ic_camara, Color.White, Modifier.size(28.dp), "Sacar foto")
         }
-        BotonBarra("Semana", R.drawable.ic_semana, pantalla == "semana") { alCambiar("semana") }
-        BotonBarra("Perfil", R.drawable.ic_persona, pantalla == "perfil") { alCambiar("perfil") }
+        BotonBarra("Progreso", R.drawable.ic_semana, pantalla == "progreso") { alCambiar("progreso") }
+        BotonBarra("Plan", R.drawable.ic_meta, pantalla == "perfil") { alCambiar("perfil") }
     }
 }
 
@@ -570,12 +743,10 @@ fun CampoNumero(titulo: String, valor: String, modifier: Modifier, alCambiar: (S
 fun PantallaAjustes(
     keyActual: String,
     modeloActual: String,
-    metaActual: String,
-    alGuardar: (String, String, String) -> Unit
+    alGuardar: (String, String) -> Unit
 ) {
     var key by remember { mutableStateOf(keyActual) }
     var modelo by remember { mutableStateOf(modeloActual) }
-    var meta by remember { mutableStateOf(metaActual) }
 
     Text("Crea tu API key gratis en aistudio.google.com y pégala aquí. Queda guardada solo en este celular.")
     OutlinedTextField(
@@ -593,13 +764,5 @@ fun PantallaAjustes(
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
-    OutlinedTextField(
-        value = meta,
-        onValueChange = { meta = it },
-        label = { Text("Meta diaria en kcal (opcional)") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = Modifier.fillMaxWidth()
-    )
-    Button(onClick = { alGuardar(key, modelo, meta) }, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("Guardar") }
+    Button(onClick = { alGuardar(key, modelo) }, modifier = Modifier.fillMaxWidth().height(54.dp)) { Text("Guardar") }
 }

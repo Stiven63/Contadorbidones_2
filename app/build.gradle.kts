@@ -12,8 +12,8 @@ android {
         applicationId = "com.sox.contadorcalorias"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.0"
+        versionCode = 4
+        versionName = "3.0"
     }
 
     // si esta la firma en la carpeta se usa siempre la misma (no va en github)

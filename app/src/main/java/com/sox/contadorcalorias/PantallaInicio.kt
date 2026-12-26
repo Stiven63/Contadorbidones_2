@@ -2,19 +2,30 @@ package com.sox.contadorcalorias
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,24 +51,33 @@ fun PantallaInicio(
     fecha: LocalDate,
     comidas: List<Comida>,
     ejercicios: List<Ejercicio>,
-    meta: Double,
-    metaProteinas: Int,
-    metaCarbos: Int,
-    metaGrasas: Int,
-    objetivo: String,
+    vasos: Int,
+    recientes: List<Comida>,
+    perfil: Perfil?,
+    racha: Int,
     cargando: Boolean,
     error: String,
     alCambiarFecha: (LocalDate) -> Unit,
     alGaleria: () -> Unit,
-    alManual: () -> Unit,
+    alEscribir: () -> Unit,
+    alIdeas: () -> Unit,
+    alRepetir: (Comida) -> Unit,
+    alVasos: (Int) -> Unit,
     alEliminar: (Comida) -> Unit,
     alPerfil: () -> Unit
 ) {
+    val plan = perfil?.let { calcularPlan(it) }
+    val meta = plan?.calorias ?: 0
     val total = comidas.sumOf { it.calorias() }.roundToInt()
     val quemadas = ejercicios.sumOf { it.calorias }.roundToInt()
     val puedeAvanzar = !cargando && fecha.isBefore(LocalDate.now())
 
-    Cabecera("Calorías", if (objetivo.isEmpty()) "" else "Objetivo: ${objetivo.lowercase()}") {
+    val detalle = when {
+        plan == null -> ""
+        perfil.objetivo == "Mantener" || plan.llego -> "Manteniendo tus ${aTexto(plan.pesoMeta)} kg"
+        else -> "${perfil.objetivo}: de ${aTexto(perfil.peso)} a ${aTexto(plan.pesoMeta)} kg"
+    }
+    Cabecera("Calorías", detalle) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -76,17 +96,19 @@ fun PantallaInicio(
             }
         }
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Palta(total, meta.roundToInt())
+            Palta(total, meta)
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val quedan = meta.roundToInt() - total
-            if (meta > 0) {
+            if (plan != null) {
+                // con 5 % de margen ya se cuenta como dia cumplido
+                val quedan = meta - total
+                val justo = abs(quedan) <= meta * 0.05
                 Pastilla(
-                    R.drawable.ic_meta, Pulpa, "${abs(quedan)}",
-                    if (quedan >= 0) "te quedan" else "sobre la meta", Modifier.weight(1f)
+                    if (justo) R.drawable.ic_listo else R.drawable.ic_meta, Pulpa, "${abs(quedan)}",
+                    if (justo) "y estás justo" else if (quedan > 0) "te quedan" else "sobre tu plan", Modifier.weight(1f)
                 )
             }
             Pastilla(R.drawable.ic_fuego, Sol, "$quemadas", "quemadas", Modifier.weight(1f))
@@ -110,35 +132,165 @@ fun PantallaInicio(
                 Text(error, color = Color(0xFF8A2409))
             }
         }
-        if (meta <= 0) {
+        if (plan == null) {
             Tarjeta(fondo = Pulpa) {
                 Text("Arma tu plan", style = MaterialTheme.typography.titleLarge)
-                Text("Con tus datos calculo cuánto comer según tu objetivo.")
+                Text("Con tus datos calculo tu peso ideal y cuánto comer para llegar.")
                 OutlinedButton(onClick = alPerfil) { Text("Llenar mi perfil") }
             }
         }
 
         Tarjeta {
-            Macro("Proteínas", comidas.sumOf { it.proteinas() }, metaProteinas, R.drawable.ic_proteina, Fuego)
-            Macro("Carbos", comidas.sumOf { it.carbos() }, metaCarbos, R.drawable.ic_carbo, Sol)
-            Macro("Grasas", comidas.sumOf { it.grasas() }, metaGrasas, R.drawable.ic_grasa, Cascara)
+            Text("Lo que comiste", style = MaterialTheme.typography.titleLarge)
+            if (comidas.isEmpty()) {
+                Text("Nada anotado todavía. Sácale una foto a tu plato con la cámara, o escríbelo.", color = TintaSuave)
+            }
+            for (momento in MOMENTOS + "") {
+                val delMomento = comidas.filter { it.momento == momento }
+                if (delMomento.isEmpty()) continue
+                Row {
+                    Text(
+                        momento.ifEmpty { "Sin horario" }, style = MaterialTheme.typography.labelLarge,
+                        color = TintaSuave, modifier = Modifier.weight(1f)
+                    )
+                    Text("${delMomento.sumOf { it.calorias() }.roundToInt()} kcal", color = TintaSuave)
+                }
+                for (comida in delMomento) {
+                    Fila(
+                        R.drawable.ic_comida, Pulpa, Bosque, comida.nombre, "${aTexto(comida.gramos)} g",
+                        "${comida.calorias().roundToInt()} kcal"
+                    ) { alEliminar(comida) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BotonIcono("Escribir", R.drawable.ic_escribir, Modifier.weight(1f), !cargando, alEscribir)
+                BotonIcono("Galería", R.drawable.ic_galeria, Modifier.weight(1f), !cargando, alGaleria)
+            }
+            BotonIcono("¿Qué puedo comer?", R.drawable.ic_idea, Modifier.fillMaxWidth(), !cargando, alIdeas)
+            if (recientes.isNotEmpty()) {
+                Text("Repetir", style = MaterialTheme.typography.labelLarge, color = TintaSuave)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (c in recientes) {
+                        AssistChip(
+                            onClick = { alRepetir(c) },
+                            label = { Text("${c.nombre}, ${c.calorias().roundToInt()}") },
+                            shape = CircleShape
+                        )
+                    }
+                }
+            }
         }
 
         Tarjeta {
-            Text("Lo que comiste", style = MaterialTheme.typography.titleLarge)
-            if (comidas.isEmpty()) {
-                Text("Todavía no hay nada anotado. Toca la cámara y sácale una foto a tu plato.", color = TintaSuave)
+            Macro("Proteínas", comidas.sumOf { it.proteinas() }, plan?.proteinas ?: 0, R.drawable.ic_proteina, Fuego)
+            Macro("Carbos", comidas.sumOf { it.carbos() }, plan?.carbos ?: 0, R.drawable.ic_carbo, Sol)
+            Macro("Grasas", comidas.sumOf { it.grasas() }, plan?.grasas ?: 0, R.drawable.ic_grasa, Cascara)
+        }
+
+        if (plan != null) {
+            val gasto = gastoDelDia(plan, perfil.peso, ejercicios)
+            Tarjeta {
+                Text("Balance del día", style = MaterialTheme.typography.titleLarge)
+                Leyenda(Cascara, "Comiste", "$total kcal")
+                Barra(total / maxOf(gasto, total, 1).toDouble(), Cascara)
+                Leyenda(Fuego, "Gastas en el día completo", "$gasto kcal")
+                Barra(gasto / maxOf(gasto, total, 1).toDouble(), Fuego)
+                Text(
+                    "Tu gasto parte en ${plan.gastoBase} y sube solo cuando anotas ejercicio. " +
+                        "Tu plan de $meta ya cuenta tus entrenos: no comas menos si un día descansas.",
+                    color = TintaSuave
+                )
             }
-            for (comida in comidas) {
-                Fila(
-                    R.drawable.ic_comida, Pulpa, Bosque, comida.nombre, "${aTexto(comida.gramos)} g",
-                    "${comida.calorias().roundToInt()} kcal"
-                ) { alEliminar(comida) }
+        }
+
+        val metaVasos = vasosMeta(perfil?.sexo ?: "Hombre")
+        Tarjeta(fondo = Celeste) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Agua", style = MaterialTheme.typography.titleLarge)
+                    Text("$vasos de $metaVasos vasos")
+                }
+                FilledIconButton(onClick = { alVasos(vasos - 1) }, enabled = vasos > 0) {
+                    Icono(R.drawable.ic_menos, Color.White, texto = "Quitar vaso")
+                }
+                FilledIconButton(onClick = { alVasos(vasos + 1) }, enabled = vasos < 20) {
+                    Icono(R.drawable.ic_mas, Color.White, texto = "Agregar vaso")
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BotonIcono("Galería", R.drawable.ic_galeria, Modifier.weight(1f), !cargando, alGaleria)
-                BotonIcono("A mano", R.drawable.ic_lapiz, Modifier.weight(1f), !cargando, alManual)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (i in 1..metaVasos) {
+                    Icono(R.drawable.ic_vaso, if (i <= vasos) Color(0xFF1F6F93) else Color(0xFFA9CBD8), Modifier.weight(1f))
+                }
             }
+        }
+        if (racha >= 2) {
+            Text("Llevas $racha días seguidos anotando.", style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+// escribir lo que comio, con ia o a mano
+@Composable
+fun PantallaEscribir(cargando: Boolean, error: String, alCalcular: (String) -> Unit, alManual: () -> Unit) {
+    var texto by remember { mutableStateOf("") }
+    Tarjeta {
+        OutlinedTextField(
+            value = texto,
+            onValueChange = { texto = it },
+            placeholder = { Text("Ej: 2 huevos revueltos, una marraqueta con palta y un té") },
+            minLines = 3,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (error.isNotEmpty()) Text(error, color = Color(0xFF8A2409))
+        Button(
+            onClick = { alCalcular(texto) },
+            enabled = !cargando && texto.trim().length > 2,
+            modifier = Modifier.fillMaxWidth().height(54.dp)
+        ) { Text(if (cargando) "Calculando..." else "Calcular") }
+    }
+    BotonIcono("Poner los datos a mano", R.drawable.ic_lapiz, Modifier.fillMaxWidth(), !cargando, alManual)
+}
+
+@Composable
+fun PantallaIdeas(
+    momento: String,
+    quedan: Int,
+    ideas: List<Idea>,
+    cargando: Boolean,
+    error: String,
+    alPedir: (String) -> Unit,
+    alElegir: (Comida) -> Unit
+) {
+    var gusto by remember { mutableStateOf("") }
+    Tarjeta(fondo = Pulpa) {
+        Text(
+            if (quedan > 0) "Te quedan $quedan kcal. Te busco algo rico para: ${momento.lowercase()}."
+            else "Ya completaste tu plan. Si tienes hambre, come algo liviano igual: un día no cambia nada."
+        )
+        OutlinedTextField(
+            value = gusto,
+            onValueChange = { gusto = it },
+            placeholder = { Text("Ej: tengo pollo y arroz, sin lácteos") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (error.isNotEmpty()) Text(error, color = Color(0xFF8A2409))
+        Button(
+            onClick = { alPedir(gusto) }, enabled = !cargando,
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) { Text(if (cargando) "Pensando..." else if (ideas.isEmpty()) "Dame ideas" else "Dame otras") }
+    }
+    for (idea in ideas) {
+        Tarjeta {
+            Text(idea.comida.nombre, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "${idea.comida.calorias().roundToInt()} kcal, ${idea.comida.proteinas().roundToInt()} g de proteína",
+                style = MaterialTheme.typography.titleMedium, color = FuegoOscuro
+            )
+            Text(idea.preparacion)
+            OutlinedButton(onClick = { alElegir(idea.comida) }) { Text("Me la comí") }
         }
     }
 }
