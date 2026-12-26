@@ -62,6 +62,8 @@ import kotlin.math.roundToInt
 val colores = lightColorScheme(
     primary = Color(0xFF2E7D32),
     onPrimary = Color.White,
+    secondaryContainer = Color(0xFFC8E6C9), // opcion elegida
+    onSecondaryContainer = Color(0xFF1B5E20),
     background = Color(0xFFF6F8F4),
     surface = Color(0xFFF6F8F4),
     surfaceContainerHighest = Color.White, // fondo de las tarjetas
@@ -142,7 +144,11 @@ fun App() {
     val base = remember { BaseDatos(context.applicationContext) }
     val ajustes = remember { context.getSharedPreferences("ajustes", Context.MODE_PRIVATE) }
 
-    var pantalla by remember { mutableStateOf("inicio") }
+    // la primera vez parte preguntando los datos
+    var pantalla by remember {
+        mutableStateOf(if (ajustes.getBoolean("perfilVisto", false)) "inicio" else "perfil")
+    }
+    var perfil by remember { mutableStateOf<Perfil?>(null) }
     var fecha by remember { mutableStateOf(LocalDate.now()) }
     var comidas by remember { mutableStateOf(base.listarPorFecha(fecha.toString())) }
     var filas by remember { mutableStateOf(listOf<Fila>()) }
@@ -210,7 +216,19 @@ fun App() {
         }
     }
 
-    BackHandler(enabled = pantalla != "inicio") { pantalla = "inicio" }
+    fun salirPerfil() {
+        ajustes.edit().putBoolean("perfilVisto", true).apply()
+        perfil = null
+        pantalla = "inicio"
+    }
+
+    BackHandler(enabled = pantalla != "inicio") {
+        when (pantalla) {
+            "plan" -> pantalla = "perfil"
+            "perfil" -> salirPerfil()
+            else -> pantalla = "inicio"
+        }
+    }
 
     Scaffold { espacio ->
         Column(
@@ -223,11 +241,38 @@ fun App() {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (pantalla) {
+                "perfil" -> PantallaPerfil(
+                    ajustes = ajustes,
+                    borrador = perfil,
+                    alCalcular = {
+                        perfil = it
+                        pantalla = "plan"
+                    },
+                    alVolver = { salirPerfil() }
+                )
+
+                "plan" -> perfil?.let { p ->
+                    PantallaPlan(
+                        perfil = p,
+                        alUsar = {
+                            guardarPerfil(ajustes, p, it)
+                            salirPerfil()
+                        },
+                        alVolver = { pantalla = "perfil" }
+                    )
+                }
+
                 "ajustes" -> PantallaAjustes(
                     keyActual = ajustes.getString("apiKey", "") ?: "",
                     modeloActual = ajustes.getString("modelo", MODELO_INICIAL) ?: MODELO_INICIAL,
                     metaActual = ajustes.getString("meta", "") ?: "",
                     alGuardar = { key, modelo, meta ->
+                        // si cambia la meta a mano, los macros del plan ya no calzan
+                        if (meta.trim() != (ajustes.getString("meta", "") ?: "")) {
+                            ajustes.edit()
+                                .remove("metaProteinas").remove("metaCarbos").remove("metaGrasas")
+                                .apply()
+                        }
                         ajustes.edit()
                             .putString("apiKey", key.trim())
                             .putString("modelo", modelo.trim().ifEmpty { MODELO_INICIAL })
@@ -253,6 +298,10 @@ fun App() {
                     fecha = fecha,
                     comidas = comidas,
                     meta = aNumero(ajustes.getString("meta", "") ?: "") ?: 0.0,
+                    metaProteinas = ajustes.getInt("metaProteinas", 0),
+                    metaCarbos = ajustes.getInt("metaCarbos", 0),
+                    metaGrasas = ajustes.getInt("metaGrasas", 0),
+                    objetivo = ajustes.getString("objetivo", "") ?: "",
                     cargando = cargando,
                     error = error,
                     alCambiarFecha = { cambiarFecha(it) },
@@ -267,6 +316,7 @@ fun App() {
                         base.eliminar(it.id)
                         cambiarFecha(fecha)
                     },
+                    alPerfil = { pantalla = "perfil" },
                     alAjustes = { pantalla = "ajustes" }
                 )
             }
@@ -279,6 +329,10 @@ fun PantallaInicio(
     fecha: LocalDate,
     comidas: List<Comida>,
     meta: Double,
+    metaProteinas: Int,
+    metaCarbos: Int,
+    metaGrasas: Int,
+    objetivo: String,
     cargando: Boolean,
     error: String,
     alCambiarFecha: (LocalDate) -> Unit,
@@ -286,6 +340,7 @@ fun PantallaInicio(
     alGaleria: () -> Unit,
     alManual: () -> Unit,
     alEliminar: (Comida) -> Unit,
+    alPerfil: () -> Unit,
     alAjustes: () -> Unit
 ) {
     val hoy = LocalDate.now()
@@ -316,6 +371,9 @@ fun PantallaInicio(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (objetivo.isNotEmpty()) {
+                Text("Objetivo: $objetivo")
+            }
             Text("${total.roundToInt()} kcal", style = MaterialTheme.typography.displayMedium)
             if (meta > 0) {
                 LinearProgressIndicator(
@@ -324,12 +382,16 @@ fun PantallaInicio(
                     color = Color.White,
                     trackColor = Color(0x55FFFFFF)
                 )
-                Text("Meta del día: ${aTexto(meta)} kcal")
+                val quedan = (meta - total).roundToInt()
+                Text(
+                    "Meta del día: ${aTexto(meta)} kcal" +
+                        if (quedan >= 0) "  ·  Te quedan $quedan" else "  ·  Te pasaste por ${-quedan}"
+                )
             }
             Row {
-                Macro("Proteínas", comidas.sumOf { it.proteinas() }, Modifier.weight(1f))
-                Macro("Carbos", comidas.sumOf { it.carbos() }, Modifier.weight(1f))
-                Macro("Grasas", comidas.sumOf { it.grasas() }, Modifier.weight(1f))
+                Macro("Proteínas", comidas.sumOf { it.proteinas() }, metaProteinas, Modifier.weight(1f))
+                Macro("Carbos", comidas.sumOf { it.carbos() }, metaCarbos, Modifier.weight(1f))
+                Macro("Grasas", comidas.sumOf { it.grasas() }, metaGrasas, Modifier.weight(1f))
             }
         }
     }
@@ -372,14 +434,20 @@ fun PantallaInicio(
         }
     }
 
-    TextButton(onClick = alAjustes, enabled = !cargando) { Text("Ajustes") }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = alPerfil, enabled = !cargando) { Text("Mi perfil") }
+        TextButton(onClick = alAjustes, enabled = !cargando) { Text("Ajustes") }
+    }
 }
 
 @Composable
-fun Macro(titulo: String, gramos: Double, modifier: Modifier) {
+fun Macro(titulo: String, gramos: Double, meta: Int, modifier: Modifier) {
     Column(modifier = modifier) {
         Text("${gramos.roundToInt()} g", style = MaterialTheme.typography.titleLarge)
-        Text(titulo, style = MaterialTheme.typography.bodySmall)
+        Text(
+            if (meta > 0) "$titulo\nde $meta g" else titulo,
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 

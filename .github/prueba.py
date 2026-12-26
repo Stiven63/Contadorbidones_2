@@ -14,6 +14,10 @@ def centro(n):
     a = list(map(int, re.findall(r"\d+", n.get("bounds"))))
     return str((a[0]+a[2])//2), str((a[1]+a[3])//2)
 def buscar(x, attr="text"): return [n for n in nodos() if x in (n.get(attr) or "")]
+def cerrar_teclado():
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+def bajar(): adb("shell", "input", "swipe", "500", "1700", "500", "700", "600"); time.sleep(1)
 def tocar(x, attr="text", obligatorio=True):
     r = buscar(x, attr)
     if not r:
@@ -27,7 +31,7 @@ def campo(i, valor):
     adb("shell", "input", "tap", *centro(e[i])); time.sleep(1)
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
     for _ in range(4): adb("shell", "input", "keyevent", "KEYCODE_DEL")
-    adb("shell", "input", "text", valor); time.sleep(1)
+    adb("shell", "input", "text", valor); time.sleep(1); cerrar_teclado()
 def espera(x, seg):
     for _ in range(seg // 3):
         if buscar(x): return True
@@ -36,9 +40,18 @@ def espera(x, seg):
 adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk")
 adb("logcat", "-c")
 adb("shell", "am", "start", "-W", "-n", PK + "/.MainActivity"); time.sleep(5)
+campo(0, "25"); campo(1, "175"); campo(2, "80")
+tocar("Hombre"); tocar("4 a 5"); tocar("Definici"); foto("0_perfil")
+bajar()
+e = len([n for n in nodos() if n.get("class") == "android.widget.EditText"])
+campo(e - 2, "90"); campo(e - 1, "38"); bajar(); foto("0b_medidas")
+tocar("Calcular mi plan"); foto("0c_plan")
+assert buscar("2340 kcal"), "el plan no dio 2340"
+bajar(); tocar("Usar este plan")
+assert buscar("Te quedan 2340"), "no guardo el plan"
 foto("1_inicio")
 tocar("A mano"); campo(0, "Arroz"); campo(1, "200"); campo(2, "130")
-adb("shell", "input", "keyevent", "KEYCODE_ESCAPE"); time.sleep(1)
+cerrar_teclado(); time.sleep(1)
 foto("2_revisar")
 if not buscar("Arroz"): raise SystemExit("se perdio la pantalla de revisar")
 assert buscar("260 kcal"), "no calculo 260"
@@ -48,9 +61,9 @@ assert buscar("260 kcal") and buscar("Arroz"), "no guardo"
 foto("3_guardado")
 adb("shell", "am", "force-stop", PK); adb("shell", "am", "start", "-W", "-n", PK + "/.MainActivity"); time.sleep(4)
 assert buscar("Arroz"), "se borro al cerrar"
-print("OK a mano, guardar y reabrir")
+print("OK perfil y plan"); print("OK a mano, guardar y reabrir")
 tocar("Sacar foto"); assert buscar("API key"), "no pidio la key"
-campo(0, "clavefalsa"); campo(2, "2000"); adb("shell", "input", "keyevent", "KEYCODE_ESCAPE"); foto("4_ajustes"); tocar("Guardar"); assert buscar("Meta del"), "no guardo la meta"; foto("4b_meta")
+campo(0, "clavefalsa"); campo(2, "2000"); cerrar_teclado(); foto("4_ajustes"); tocar("Guardar"); assert buscar("Meta del día: 2000"), "no guardo la meta"; foto("4b_meta")
 tocar("Sacar foto"); time.sleep(6)
 for _ in range(6):
     if not any(tocar(t, obligatorio=False) for t in ("While using the app", "ALLOW", "Allow", "NEXT", "Next", "OK")): break
