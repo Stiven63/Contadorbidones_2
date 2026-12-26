@@ -128,5 +128,12 @@ adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
 adb("shell", "am", "force-stop", PK); abrir(); assert buscar("520"), "se borro al cerrar"
 ver("Borrar Arroz", "content-desc"); tocar("Borrar Arroz", "content-desc"); arriba(); assert buscar("260"), "no borro"
 print("OK reabrir y borrar")
+# semanas de peso inventadas, para ver el grafico y el aviso de bajar muy rapido
+adb("shell", "am", "force-stop", PK); time.sleep(1)
+d = datetime.date.fromisoformat(hoy)
+for dias, kilos in ((35, 82.4), (28, 81.9), (21, 81.0), (14, 80.6), (7, 80.1)):
+    print(adb("shell", f"sqlite3 /data/data/{PK}/databases/calorias.db \"INSERT OR REPLACE INTO peso VALUES ('{d - datetime.timedelta(dias)}', {kilos})\""))
+abrir(); ir("Progreso"); foto("25_grafico_peso"); assert buscar("82.4 kg"), "no salio el grafico"
+print("OK grafico de peso")
 log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); print(log[-3000:])
 assert "FATAL" not in log or PK not in log, "la app se cayo"

@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -162,7 +161,7 @@ fun PantallaAvisos(ajustes: SharedPreferences, conPermiso: Boolean, alPedirPermi
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Redondo(a.icono, Pulpa, Bosque)
                 Column(
-                    modifier = Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable {
+                    modifier = Modifier.weight(1f).clickable {
                         TimePickerDialog(context, { _, h, m ->
                             ajustes.edit().putInt("hora_${a.clave}", h * 60 + m).apply()
                             programarAvisos(context)
