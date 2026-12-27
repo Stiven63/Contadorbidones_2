@@ -77,6 +77,14 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    // sube cada vez que se vuelve a la app
+    private var vueltas by mutableStateOf(0)
+
+    override fun onResume() {
+        super.onResume()
+        vueltas++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // iconos claros arriba, porque la cabecera es oscura
@@ -87,7 +95,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             TemaPalta {
                 Box {
-                    App()
+                    App(vueltas)
                     // franja fija para que siempre se lea la hora del celular
                     Box(
                         Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Bosque)
@@ -152,7 +160,7 @@ fun prepararFoto(context: Context, uri: Uri): String {
 }
 
 @Composable
-fun App() {
+fun App(vueltas: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val base = remember { BaseDatos(context.applicationContext) }
@@ -217,6 +225,17 @@ fun App() {
         }
         programarAvisos(context)
         cambios++
+    }
+
+    // si quedo abierta de un dia para otro, pasa sola al dia nuevo
+    var ultimoDia by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(vueltas) {
+        val hoy = LocalDate.now()
+        if (hoy != ultimoDia) {
+            ultimoDia = hoy
+            fecha = hoy
+        }
+        conPermiso = NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
     LaunchedEffect(Unit) {

@@ -106,7 +106,7 @@ arriba(); tocar("Mes"); bajar(); foto("20_mes")
 ir("Plan"); foto("21_plan"); assert not buscar("2.340"), "el plan no se ajusto con el peso nuevo"
 ver("Agua, calor"); tocar("Agua, calor"); foto("21b_metas"); tocar("3 L"); arriba(); assert buscar("3 L"), "no cambio el agua"
 ver("Poner alarma a las 08:00"); foto("21c_metas"); tocar("Poner alarma"); time.sleep(4); foto("21d_alarma")
-abrir(); adb("shell", "dumpsys", "alarm") ; ver("Tus metas"); volver = adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+abrir(); ver("Poner alarma"); adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
 ver("Recordatorios"); tocar("Recordatorios"); foto("22_avisos")
 adb("root"); time.sleep(4); adb("wait-for-device")
 alarmas = adb("shell", "dumpsys", "alarm").count("contadorcalorias/.AvisoReceiver"); print("alarmas", alarmas); assert alarmas >= 10, "no programo las alarmas"
@@ -140,5 +140,9 @@ for dias, kilos in ((35, 82.4), (28, 81.9), (21, 81.0), (14, 80.6), (7, 80.1)):
     print(adb("shell", f"sqlite3 /data/data/{PK}/databases/calorias.db \"INSERT OR REPLACE INTO peso VALUES ('{d - datetime.timedelta(dias)}', {kilos})\""))
 abrir(); ir("Progreso"); foto("25_grafico_peso"); assert buscar("82.4 kg"), "no salio el grafico"
 print("OK grafico de peso")
+ir("Hoy"); adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+adb("shell", "settings", "put", "global", "auto_time", "0"); adb("shell", "date $(date -d '+1 day' +%m%d%H%M%Y.%S)"); time.sleep(3)
+print(adb("shell", "date")); abrir(); foto("26_otro_dia"); assert buscar("Hoy") and not buscar("Ayer") and buscar("2320"), "no paso al dia nuevo"
+print("OK cambio de dia")
 log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); print(log[-3000:])
 assert "FATAL" not in log or PK not in log, "la app se cayo"
